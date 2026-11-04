@@ -1,4 +1,4 @@
-import { sql as SQL, SqlClient } from "@/lib/sql-client";
+import { sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 export type PricingPlan = {
@@ -169,12 +169,14 @@ async function ensurePricingTableRun(sql: SqlClient) {
 // page still renders if the database is unavailable.
 export async function getPricingPlans(): Promise<PricingPlan[]> {
   try {
-    await ensurePricingTable(SQL);
-    const rows = (await SQL`
-      select * from pricing_plans
-      where is_active = true order by sort_order asc, id asc
-    `) as any[];
-    return rows.length > 0 ? rows.map(normalizePlan) : DEFAULT_PLANS;
+    return await tryBlock(async () => {
+      await ensurePricingTable(SQL);
+      const rows = (await SQL`
+        select * from pricing_plans
+        where is_active = true order by sort_order asc, id asc
+      `) as any[];
+      return rows.length > 0 ? rows.map(normalizePlan) : DEFAULT_PLANS;
+    });
   } catch {
     return DEFAULT_PLANS;
   }
