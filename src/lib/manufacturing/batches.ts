@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { sql as SQL } from "@/lib/sql-client";
+import { sql as SQL, tryBlock } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { createWorkOrder } from "./work-orders";
 
@@ -148,7 +148,7 @@ export async function cancelBatchRun(tenantSlug: string, runId: string) {
   `) as any[];
   for (const w of wos) {
     if (w.status === "planned" || w.status === "released") {
-      await cancelWorkOrder(w.id, tenantSlug).catch(() => {});
+      await tryBlock(() => cancelWorkOrder(w.id, tenantSlug)).catch(() => {});
     }
   }
   await SQL`

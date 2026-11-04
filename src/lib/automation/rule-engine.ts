@@ -6,6 +6,7 @@ import {
   insertAutomationAudit,
 } from './db';
 import { cached } from '@/lib/cache';
+import { tryStatement } from '@/lib/sql-client';
 
 // DB-backed rule engine: subscribes to the in-process event bus, evaluates
 // enabled automation_rules for the event's tenant, records an audit row for
@@ -101,14 +102,15 @@ export function startRuleEngine() {
         const matched = evalCondition(rule.condition as RuleCondition, evt);
         const actions = (rule.actions || []) as Array<{ type: string; params?: any; targetModule?: string }>;
 
-        await insertAutomationAudit({
+        await tryStatement(() => insertAutomationAudit({
           ruleId: rule.id,
           tenantSlug,
           triggerEvent: evt as any,
           matched,
           result: { actions: matched ? actions.length : 0, skipped: !matched },
           simulation: rule.simulationOnly ?? false,
-        }).catch((err: unknown) => console.error('automation audit write failed', err));
+        })).catch((err: unknown) => console.error('automation audit write failed', err));
+
 
         if (!matched || rule.simulationOnly || !actions.length) continue;
 

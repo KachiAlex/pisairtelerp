@@ -388,7 +388,7 @@ export async function processStatementOfAccounts(input: {
     });
     statements.push({ customer: c.code, name: c.name, entryCount: stmt.lines?.length ?? 0, balance: stmt.closingBalance });
     if (input.email !== false) {
-      const email = await resolvePartyEmail(input.tenantSlug, c.code).catch(() => null);
+      const email = await tryStatement(() => resolvePartyEmail(input.tenantSlug, c.code)).catch(() => null);
       if (email) {
         await emitEvent({
           tenantSlug: input.tenantSlug,

@@ -1238,7 +1238,7 @@ async function refreshSalesPerformanceSnapshot(tenantSlug: string): Promise<void
 
 export async function getSalesPerformanceSnapshot(tenantSlug: string): Promise<{ snapshot: SalesPerformanceSnapshot | null; targets: SalesTarget[] }> {
   await ensureRevOpsTables();
-  await refreshSalesPerformanceSnapshot(tenantSlug).catch((err) => {
+  await tryStatement(() => refreshSalesPerformanceSnapshot(tenantSlug)).catch((err) => {
     console.error("[RevOps] snapshot refresh failed:", err);
   });
   const snapResult = await db.query(
@@ -1555,7 +1555,7 @@ async function refreshRevenueForecast(tenantSlug: string): Promise<void> {
 
 export async function getRevenueForecast(tenantSlug: string): Promise<RevenueForecast | null> {
   await ensureRevOpsTables();
-  await refreshRevenueForecast(tenantSlug).catch((err) => {
+  await tryStatement(() => refreshRevenueForecast(tenantSlug)).catch((err) => {
     console.error("[RevOps] forecast refresh failed:", err);
   });
   const result = await db.query(

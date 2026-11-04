@@ -3,7 +3,7 @@
  * Handles automatic journal entry generation for vendor transactions
  */
 
-import { db, sql as SQL, SqlClient, tryBlock } from "../sql-client";
+import { db, sql as SQL, SqlClient, tryBlock, tryStatement } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { ensureGLTables, postGLEntry, GL_ACCOUNTS, type GLPartyType } from "./gl";
 
@@ -311,7 +311,7 @@ export async function createBillJournalEntry(billId: string, bill: any): Promise
     // purchase lands in both the inventory asset and expense, and AP is
     // credited twice (once at receipt, once at bill).
     const { resolvePostingAccount } = await import("./posting-settings");
-    const grniAcc = await resolvePostingAccount(bill.tenantSlug, "goods_received_not_invoiced").catch(() => GL_ACCOUNTS.GRNI);
+    const grniAcc = await tryStatement(() => resolvePostingAccount(bill.tenantSlug, "goods_received_not_invoiced")).catch(() => GL_ACCOUNTS.GRNI);
     lines.push({
       accountCode: grniAcc,
       debitAmount: netTotal,

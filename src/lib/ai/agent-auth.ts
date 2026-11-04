@@ -8,6 +8,7 @@ import { resolveEmployeeSession } from "@/lib/hr/auth";
 import { isTenantSuspended } from "@/lib/api-auth";
 import { APIKeyService } from "@/lib/tenant-admin/service";
 import { asTenantSlug } from "@/lib/tenant-admin/utils";
+import { tryStatement } from "@/lib/sql-client";
 
 export interface AgentAuth {
   tenantSlug: string;
@@ -25,7 +26,7 @@ export async function authenticateAgent(
   const headerTenant = request.headers.get("x-tenant-slug");
   if (apiKey && headerTenant) {
     const isPlatform = apiKey === process.env.SYSPRO_AI_API_KEY;
-    const tenantKey = isPlatform ? null : await new APIKeyService().authenticate(asTenantSlug(headerTenant), apiKey).catch(() => null);
+    const tenantKey = isPlatform ? null : await tryStatement(() => new APIKeyService().authenticate(asTenantSlug(headerTenant), apiKey)).catch(() => null);
     if (isPlatform || tenantKey) {
       if (await isTenantSuspended(headerTenant)) {
         return NextResponse.json({ error: "Tenant is suspended" }, { status: 403 });

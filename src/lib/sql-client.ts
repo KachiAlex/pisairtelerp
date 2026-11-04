@@ -9,20 +9,14 @@ function currentClient(): any {
   return txStore.getStore() ?? getSql();
 }
 
-/** Marks a statement whose failure is caught and execution continues. Every
- *  statement inside a transaction currently runs under a savepoint, so this is
- *  a pass-through; it becomes the savepoint switch once all such sites use it. */
-export async function tryStatement<T>(fn: () => PromiseLike<T> | T): Promise<T> {
-  return await fn();
-}
-
-/** Block-level variant for a try body that runs several statements and whose
- *  catch continues: a failure rolls back the whole body, not the transaction.
- *  Outside a transaction it is a plain call. */
-export async function tryBlock<T>(fn: () => PromiseLike<T> | T): Promise<T> {
+/** Runs fn under a savepoint when a transaction is active: a caught failure
+ *  rolls back only fn's work, not the whole transaction. Outside a transaction
+ *  it is a plain call. tryStatement marks a single tolerated-failure statement;
+ *  tryBlock marks a whole try body whose catch continues. */
+async function savepointed<T>(fn: () => PromiseLike<T> | T): Promise<T> {
   const client = txStore.getStore();
   if (!client) return await fn();
-  const sp = `block_sp_${++savepointSeq}`;
+  const sp = `sp_${++savepointSeq}`;
   await client.query(`SAVEPOINT ${sp}`);
   try {
     const result = await fn();
@@ -34,29 +28,23 @@ export async function tryBlock<T>(fn: () => PromiseLike<T> | T): Promise<T> {
     throw err;
   }
 }
+export function tryStatement<T>(fn: () => PromiseLike<T> | T): Promise<T> {
+  return savepointed(fn);
+}
+export function tryBlock<T>(fn: () => PromiseLike<T> | T): Promise<T> {
+  return savepointed(fn);
+}
 
-// PostgreSQL aborts a whole transaction when one statement fails, even if the
-// caller catches that error. Inside a transaction each statement therefore runs
-// under its own savepoint: a caught failure rolls back only that statement.
-// Statements on one connection are serialized so savepoints can't interleave.
+// Statements inside a transaction run plainly — Postgres aborts the
+// transaction on a failed statement only when code swallows the error, and
+// every such site is wrapped in tryStatement/tryBlock above. Statements on one
+// connection stay serialized so they can't interleave with savepointed blocks.
 const statementQueues = new WeakMap<object, Promise<unknown>>();
 let savepointSeq = 0;
 function runStatement(client: any, text: string, params: any[]): Promise<any> {
   if (txStore.getStore() !== client) return client.query(text, params);
   const prev = statementQueues.get(client) ?? Promise.resolve();
-  const run = prev.catch(() => undefined).then(async () => {
-    const sp = `stmt_sp_${++savepointSeq}`;
-    await client.query(`SAVEPOINT ${sp}`);
-    try {
-      const res = await client.query(text, params);
-      await client.query(`RELEASE SAVEPOINT ${sp}`);
-      return res;
-    } catch (err) {
-      await client.query(`ROLLBACK TO SAVEPOINT ${sp}`);
-      await client.query(`RELEASE SAVEPOINT ${sp}`);
-      throw err;
-    }
-  });
+  const run = prev.catch(() => undefined).then(() => client.query(text, params));
   statementQueues.set(client, run);
   return run;
 }

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db, sql as SQL } from "@/lib/sql-client";
+import { db, sql as SQL, tryStatement } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { createWorkOrder } from "./work-orders";
 import { createMaterialRequest } from "@/lib/inventory/material-requests";
@@ -533,14 +533,14 @@ export async function executeProductionPlan(tenantSlug: string, planId: string, 
      WHERE id = $3`,
     [woCount, mrCount, planId]);
 
-  writeFinanceEvent({
+  tryStatement(() => writeFinanceEvent({
     tenantSlug,
     eventType: "journal_posted",
     sourceModule: "manufacturing",
     sourceRecordId: planId,
     userId,
     metadata: { planNumber: plan.plan_number, workOrders: woCount, materialRequests: mrCount },
-  }).catch(() => {});
+  })).catch(() => {});
 
   return { workOrdersCreated: woCount, materialRequestsCreated: mrCount };
 }

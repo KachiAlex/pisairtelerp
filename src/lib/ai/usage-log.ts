@@ -129,6 +129,7 @@ export async function checkQuota(tenantSlug: string): Promise<QuotaStatus> {
   let dailyLimit = DEFAULT_DAILY_LIMIT;
   let monthlyLimit = DEFAULT_MONTHLY_LIMIT;
 
+  // savepoint-audit: safe — getSql() uses its own pool, never joins a transaction
   try {
     try {
 await tryBlock(async () => {
@@ -194,6 +195,7 @@ export async function getUsageStats(tenantSlug: string): Promise<UsageStats> {
   await ensureUsageTable();
   const sql = getSql();
 
+  // savepoint-audit: safe — getSql() uses its own pool, never joins a transaction
   try {
     const totalRows = await sql`
       select
@@ -270,6 +272,7 @@ export async function getRecentLogs(tenantSlug: string, limit = 50): Promise<Usa
   await ensureUsageTable();
   const sql = getSql();
 
+  // savepoint-audit: safe — getSql() uses its own pool, never joins a transaction
   try {
     const rows = await sql`
       select id, tenant_slug, capability, source, success, duration_ms, model, conversation_id, error_message, created_at

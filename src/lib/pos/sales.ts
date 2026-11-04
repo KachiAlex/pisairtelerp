@@ -169,7 +169,7 @@ async function withRegisterLock<T>(tenantSlug: string, registerId: string | null
     try {
       return await fn();
     } finally {
-      await client.query("select pg_advisory_unlock(hashtext($1))", [key]).catch(() => {});
+      await tryBlock(() => client.query("select pg_advisory_unlock(hashtext($1))", [key])).catch(() => {});
     }
   } finally {
     client.release();
@@ -690,46 +690,50 @@ export async function createPosSale(
     } catch (err: any) {
       // Compensation: keep books consistent — reverse posted JEs, void the
       // invoice, mark payments reversed, restore stock, then fail the sale.
-      try {
-        if (paymentIds.length) {
-          await sql`
-            update finance_payments set status = 'reversed'
-            where tenant_slug = ${tenantSlug} and id = any(${paymentIds})
-          `;
-        }
-        for (const eid of entryIds) {
-          await reverseGLEntry(eid, `POS sale ${receiptNo} failed: ${err.message}`).catch(() => {});
-        }
-        if (invoiceId) {
-          await sql`
-            update finance_invoices set status = 'void', balance_due = 0, updated_at = now()
-            where id = ${invoiceId} and tenant_slug = ${tenantSlug}
-          `;
-        }
-        if (stockDone) {
-          for (const l of resolved) {
-            await recordStockMovement(tenantSlug, {
-              productSku: l.sku,
-              productName: l.name,
-              movementType: "return",
-              quantity: l.qty,
-              unitCost: l.cost,
-              referenceType: "pos_sale_compensation",
-              referenceId: receiptNo,
-              warehouseId: input.warehouseId,
-              branchId,
-              serialNos: l.serialNos,
-              lotNo: l.lotNo,
-              notes: `Compensation — failed POS sale ${receiptNo}`,
-            }).catch(() => {});
+      // tryBlock keeps this usable when the failing statement already aborted
+      // the transaction; its own failure must not mask the original error.
+      await tryBlock(async () => {
+        try {
+          if (paymentIds.length) {
+            await sql`
+              update finance_payments set status = 'reversed'
+              where tenant_slug = ${tenantSlug} and id = any(${paymentIds})
+            `;
           }
+          for (const eid of entryIds) {
+            await reverseGLEntry(eid, `POS sale ${receiptNo} failed: ${err.message}`).catch(() => {});
+          }
+          if (invoiceId) {
+            await sql`
+              update finance_invoices set status = 'void', balance_due = 0, updated_at = now()
+              where id = ${invoiceId} and tenant_slug = ${tenantSlug}
+            `;
+          }
+          if (stockDone) {
+            for (const l of resolved) {
+              await recordStockMovement(tenantSlug, {
+                productSku: l.sku,
+                productName: l.name,
+                movementType: "return",
+                quantity: l.qty,
+                unitCost: l.cost,
+                referenceType: "pos_sale_compensation",
+                referenceId: receiptNo,
+                warehouseId: input.warehouseId,
+                branchId,
+                serialNos: l.serialNos,
+                lotNo: l.lotNo,
+                notes: `Compensation — failed POS sale ${receiptNo}`,
+              }).catch(() => {});
+            }
+          }
+        } finally {
+          await sql`
+            update pos_sales set status = 'failed', error = ${String(err.message ?? err).slice(0, 500)}
+            where id = ${id} and tenant_slug = ${tenantSlug}
+          `;
         }
-      } finally {
-        await sql`
-          update pos_sales set status = 'failed', error = ${String(err.message ?? err).slice(0, 500)}
-          where id = ${id} and tenant_slug = ${tenantSlug}
-        `;
-      }
+      }).catch(() => {});
       throw err;
     }
   });

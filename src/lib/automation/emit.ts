@@ -1,4 +1,4 @@
-import { sql as SQL } from "@/lib/sql-client";
+import { sql as SQL, afterCommit } from "@/lib/sql-client";
 import { executeRulesForEvent } from "./engine";
 
 /**
@@ -14,12 +14,16 @@ export function emitAutomationEvent(
   actor?: string
 ): void {
   // Do not await: rule evaluation + queue writes must not add latency or
-  // failure modes to the calling workflow.
-  Promise.resolve()
-    .then(() => executeRulesForEvent(tenantSlug, { type, payload, actor }))
-    .catch((err) => {
-      console.error(`[automation] event ${type} failed for ${tenantSlug}:`, err);
-    });
+  // failure modes to the calling workflow. Inside a transaction the event is
+  // deferred to afterCommit so rules never run for rolled-back writes and
+  // never hit the transaction client after release.
+  const run = () =>
+    Promise.resolve()
+      .then(() => executeRulesForEvent(tenantSlug, { type, payload, actor }))
+      .catch((err) => {
+        console.error(`[automation] event ${type} failed for ${tenantSlug}:`, err);
+      });
+  if (!afterCommit(run)) void run();
 }
 
 /**

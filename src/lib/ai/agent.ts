@@ -334,7 +334,7 @@ export async function resolveEmployeeGroup(
 
   // Try longest word first (most selective), then the rest.
   for (const word of words.slice().sort((a, b) => b.length - a.length)) {
-    const dept = await resolveDepartment(SQL, tenantSlug, word).catch(() => null);
+    const dept = await tryStatement(() => resolveDepartment(SQL, tenantSlug, word)).catch(() => null);
     if (!dept) continue;
     const employees = await SQL`
       select id, name, email, job_title, role, department_id
@@ -731,7 +731,7 @@ async function handleSummarize(
     case "department": {
       await ensureHrTables(SQL);
       // departmentId may be an id or a name — resolve to the canonical id.
-      const dept = departmentId ? await resolveDepartment(SQL, tenantSlug, departmentId).catch(() => null) : null;
+      const dept = departmentId ? await tryStatement(() => resolveDepartment(SQL, tenantSlug, departmentId)).catch(() => null) : null;
       const canonicalDeptId = dept?.id ?? (departmentId && /^[0-9a-f-]{36}$/i.test(departmentId) ? departmentId : null);
       const deptFilter = canonicalDeptId ? SQL`and department_id = ${canonicalDeptId}` : SQL``;
       const employees = await SQL`

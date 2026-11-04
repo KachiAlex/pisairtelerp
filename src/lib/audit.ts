@@ -82,6 +82,7 @@ export async function logAuditAction(
 }
 
 export async function getAuditLogs(limit: number = 100, offset: number = 0): Promise<AuditLog[]> {
+  // savepoint-audit: safe — queries go through getSql()'s own pool, never a transaction
   try {
     const logs = await sql`
       SELECT l.*, t.slug AS entity_slug

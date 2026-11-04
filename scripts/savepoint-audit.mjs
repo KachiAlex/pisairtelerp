@@ -12,12 +12,16 @@ import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const ts = require("typescript");
 
-const ROOT = "src/lib";
+const ROOT = process.env.AUDIT_ROOT || "src/lib";
 const MODE = process.argv.includes("--write") ? "write" : "check";
 const SKIP_FILES = new Set(["src/lib/sql-client.ts"]);
 const DB_OBJ = /(\bdb\.(query|sql)\b|\bsql`|\bSQL`|\bSQL\.|\bsql\(|\bq\(|\bsqlTx\b)/;
 const CONTROL = /\b(return|break|continue)\b/;
 const MARK = /^await (tryBlock|tryStatement)\(/;
+// Sites annotated "// savepoint-audit: safe — <reason>" are skipped: they
+// provably cannot run inside a transaction (e.g. getSql() uses its own pool,
+// or the code only runs via afterCommit).
+const SAFE = /savepoint-audit: safe/;
 
 export function walk(dir, out = []) {
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -35,17 +39,40 @@ export function scan(file, text) {
   const manual = [];
   const line = (n) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 
+  // Does this statement still contain a database call outside a
+  // tryBlock/tryStatement wrapper? Helper-call ranges are stripped from the
+  // text before testing.
+  function stmtDbOutsideHelper(stmt) {
+    const ranges = [];
+    (function walkInner(n) {
+      if (ts.isCallExpression(n) && /^(tryBlock|tryStatement)$/.test(n.expression.getText(sf))) {
+        ranges.push([n.getStart(sf), n.getEnd()]);
+        return;
+      }
+      ts.forEachChild(n, walkInner);
+    })(stmt);
+    let t = stmt.getText(sf);
+    const base = stmt.getStart(sf);
+    ranges.sort((a, b) => b[0] - a[0]);
+    for (const [s, e] of ranges) t = t.slice(0, s - base) + t.slice(e - base);
+    return DB_OBJ.test(t);
+  }
+
   function visit(node) {
     if (ts.isTryStatement(node) && node.catchClause) {
+      const before = text.slice(Math.max(0, node.getStart(sf) - 200), node.getStart(sf));
+      if (SAFE.test(before.slice(before.lastIndexOf("\n\n"))) || SAFE.test(before.split("\n").slice(-3).join("\n"))) {
+        ts.forEachChild(node, visit);
+        return;
+      }
       const catchText = node.catchClause.block.getText(sf);
       const bodyText = node.tryBlock.getText(sf).slice(1, -1);
       const swallows = !/\bthrow\b/.test(catchText);
       const awaits = /\bawait\b/.test(bodyText);
-      if (swallows && awaits && !MARK.test(bodyText.trim()) && DB_OBJ.test(bodyText + catchText.slice(0, 0))) {
+      const unprotectedDb = node.tryBlock.statements.some(stmtDbOutsideHelper);
+      if (swallows && awaits && unprotectedDb) {
         if (CONTROL.test(bodyText)) manual.push({ file, line: line(node), kind: "try" });
         else wrap.push({ kind: "try", start: node.tryBlock.getStart(sf) + 1, end: node.tryBlock.end - 1, line: line(node) });
-      } else if (swallows && awaits && !MARK.test(bodyText.trim()) && CONTROL.test(bodyText) && DB_OBJ.test(bodyText)) {
-        manual.push({ file, line: line(node), kind: "try" });
       }
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "catch") {

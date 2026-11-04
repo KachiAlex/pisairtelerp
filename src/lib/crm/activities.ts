@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { sql as SQL } from "@/lib/sql-client";
+import { sql as SQL, tryStatement } from "@/lib/sql-client";
 import { logActivity } from "@/lib/crm/db";
 
 export const ACTIVITY_TYPES = ["call", "email", "meeting", "task", "note"] as const;
@@ -137,14 +137,16 @@ export async function insertCrmActivity(params: {
   `) as any[];
 
   if (params.relatedTo && params.relatedId) {
-    await logActivity({
+    const relatedTo = params.relatedTo as "lead" | "contact" | "customer" | "deal";
+    const relatedId = params.relatedId;
+    await tryStatement(() => logActivity({
       tenantSlug: params.tenantSlug,
-      entityType: params.relatedTo as "lead" | "contact" | "customer" | "deal",
-      entityId: params.relatedId,
+      entityType: relatedTo,
+      entityId: relatedId,
       action: "activity_created",
       description: `Activity "${params.title}" created`,
       metadata: { activityId: id, type: params.type },
-    }).catch(() => {});
+    })).catch(() => {});
   }
 
   return normalize(rows[0]);
@@ -194,14 +196,14 @@ export async function updateCrmActivity(
   if (!rows[0]) return null;
 
   if (rows[0].related_to && rows[0].related_id) {
-    await logActivity({
+    await tryStatement(() => logActivity({
       tenantSlug,
       entityType: rows[0].related_to as "lead" | "contact" | "customer" | "deal",
       entityId: rows[0].related_id,
       action: "activity_updated",
       description: `Activity "${rows[0].title}" updated`,
       metadata: { activityId: id, updates: Object.keys(updates) },
-    }).catch(() => {});
+    })).catch(() => {});
   }
 
   return normalize(rows[0]);

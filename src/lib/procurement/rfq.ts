@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db, sql as SQL } from "@/lib/sql-client";
+import { db, sql as SQL, tryStatement } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { createPurchaseOrder } from "@/lib/finance/purchase-orders";
 import { writeFinanceEvent } from "@/lib/finance/events";
@@ -321,7 +321,7 @@ export async function awardQuotation(input: {
     [input.rfqId, quote.id, po.id]
   );
 
-  writeFinanceEvent({
+  tryStatement(() => writeFinanceEvent({
     tenantSlug: input.tenantSlug,
     eventType: "rfq_awarded",
     sourceModule: "procurement",
@@ -330,7 +330,7 @@ export async function awardQuotation(input: {
     amount: Number(quote.total ?? 0),
     currency: quote.currency ?? "NGN",
     metadata: { quotationId: quote.id, purchaseOrderId: po.id, vendorId: quote.vendor_id },
-  }).catch(() => {});
+  })).catch(() => {});
 
   return { quotationId: quote.id, purchaseOrderId: po.id, orderNumber: po.orderNumber };
 }

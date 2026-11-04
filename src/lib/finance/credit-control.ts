@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db, sql as SQL, tryBlock } from "@/lib/sql-client";
+import { db, sql as SQL, tryBlock, tryStatement } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { postGLEntry, GL_ACCOUNTS } from "./gl";
 
@@ -277,7 +277,7 @@ export async function assertCreditAvailable(
   tenantSlug: string, customerCode: string, amount: number
 ) {
   const { getFinanceSettings } = await import("./settings");
-  const settings = await getFinanceSettings(tenantSlug).catch(() => null);
+  const settings = await tryStatement(() => getFinanceSettings(tenantSlug)).catch(() => null);
   if (settings?.creditCheckMode === "off") return { ok: true };
   const cust = await getCustomer(tenantSlug, customerCode);
   if (!cust) return { ok: true };

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db, sql as SQL } from "@/lib/sql-client";
+import { db, sql as SQL, tryStatement } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { createPurchaseOrder } from "@/lib/finance/purchase-orders";
 import { createWorkOrder } from "@/lib/manufacturing/work-orders";
@@ -234,14 +234,14 @@ export async function convertMaterialRequest(input: {
     [remaining > 0 ? "partially_ordered" : "ordered", mr.id]
   );
 
-  writeFinanceEvent({
+  tryStatement(() => writeFinanceEvent({
     tenantSlug: input.tenantSlug,
     eventType: "material_request_converted",
     sourceModule: "inventory",
     sourceRecordId: mr.id,
     userId: input.userId,
     metadata: { mrNumber: mr.mrNumber, requestType: mr.requestType, created: createdRef },
-  }).catch(() => {});
+  })).catch(() => {});
 
   return { created: createdRef, status: remaining > 0 ? "partially_ordered" : "ordered" };
 }

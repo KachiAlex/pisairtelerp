@@ -235,7 +235,7 @@ export async function gateOrRun<P extends Record<string, any>>(
       return { status: "denied", error: "A different change to this record is already awaiting approval — resolve that request first" };
     }
     if (created && def.staged) {
-      await def.staged(tenantSlug, payload, ctx).catch((err) =>
+      await tryBlock(() => def.staged!(tenantSlug, payload, ctx)).catch((err) =>
         console.error(`Gated action "${actionName}" staged hook failed:`, err)
       );
     }

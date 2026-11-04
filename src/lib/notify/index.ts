@@ -426,6 +426,7 @@ export async function emitEvent(input: EmitEventInput): Promise<void> {
 }
 
 async function emitEventNow(input: EmitEventInput): Promise<void> {
+  // savepoint-audit: safe — emitEvent defers to afterCommit inside transactions, so this only runs post-commit
   try {
     const sql = SQL;
     await ensureNotifyTables();
