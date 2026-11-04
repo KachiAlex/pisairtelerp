@@ -5,7 +5,7 @@
  */
 
 import { NextRequest } from "next/server";
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import { verifySession } from "@/lib/session";
 
 export interface SessionUser {
@@ -179,25 +179,27 @@ export async function validateTenantAccess(user: SessionUser, requestedTenantSlu
 export async function getUserFromDB(userId: string, tenantSlug: string) {
   try {
     const { sql } = await import("@/lib/sql-client");
-    const rows = await sql`
-      SELECT u.id, u.email, u.name, u.status, t.slug as tenant_slug, r.name as role_name
-      FROM users u
-      JOIN tenants t ON u.tenant_id = t.id
-      LEFT JOIN user_roles ur ON ur.user_id = u.id
-      LEFT JOIN roles r ON r.id = ur.role_id
-      WHERE u.id::text = ${userId} AND t.slug = ${tenantSlug}
-      LIMIT 1
-    `;
-    if (!Array.isArray(rows) || rows.length === 0) return null;
-    const row = rows[0] as any;
-    return {
-      id: row.id,
-      email: row.email,
-      name: row.name,
-      tenant_slug: row.tenant_slug,
-      role_id: row.role_name || "viewer",
-      is_active: row.status === "active",
-    };
+    return await tryBlock(async () => {
+      const rows = await sql`
+        SELECT u.id, u.email, u.name, u.status, t.slug as tenant_slug, r.name as role_name
+        FROM users u
+        JOIN tenants t ON u.tenant_id = t.id
+        LEFT JOIN user_roles ur ON ur.user_id = u.id
+        LEFT JOIN roles r ON r.id = ur.role_id
+        WHERE u.id::text = ${userId} AND t.slug = ${tenantSlug}
+        LIMIT 1
+      `;
+      if (!Array.isArray(rows) || rows.length === 0) return null;
+      const row = rows[0] as any;
+      return {
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        tenant_slug: row.tenant_slug,
+        role_id: row.role_name || "viewer",
+        is_active: row.status === "active",
+      };
+    });
   } catch (error) {
     console.error("Failed to get user from DB:", error);
     return null;
