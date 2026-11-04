@@ -1,4 +1,4 @@
-import { sql as SQL } from "../sql-client";
+import { sql as SQL, tryBlock } from "../sql-client";
 import { explodeBom } from "./bom";
 import { ensureBomTables } from "./bom";
 import { randomUUID } from "crypto";
@@ -90,12 +90,14 @@ export async function runMrp(
 async function getInventoryOnHand(sku: string, tenantSlug: string): Promise<number> {
   const sql = SQL;
   try {
-    const [row] = (await sql`
-      select current_stock from inventory_products
-      where tenant_slug = ${tenantSlug} and sku = ${sku}
-      limit 1
-    `) as any[];
-    return row ? Number(row.current_stock) : 0;
+    return await tryBlock(async () => {
+      const [row] = (await sql`
+        select current_stock from inventory_products
+        where tenant_slug = ${tenantSlug} and sku = ${sku}
+        limit 1
+      `) as any[];
+      return row ? Number(row.current_stock) : 0;
+    });
   } catch (error) {
     console.error('getInventoryOnHand failed:', error);
     return 0;
@@ -105,12 +107,14 @@ async function getInventoryOnHand(sku: string, tenantSlug: string): Promise<numb
 async function getComponentUnitCost(sku: string, tenantSlug: string): Promise<number> {
   const sql = SQL;
   try {
-    const [row] = (await sql`
-      select unit_cost from inventory_products
-      where tenant_slug = ${tenantSlug} and sku = ${sku}
-      limit 1
-    `) as any[];
-    return row ? Number(row.unit_cost) : 0;
+    return await tryBlock(async () => {
+      const [row] = (await sql`
+        select unit_cost from inventory_products
+        where tenant_slug = ${tenantSlug} and sku = ${sku}
+        limit 1
+      `) as any[];
+      return row ? Number(row.unit_cost) : 0;
+    });
   } catch (error) {
     console.error('getComponentUnitCost failed:', error);
     return 0;
