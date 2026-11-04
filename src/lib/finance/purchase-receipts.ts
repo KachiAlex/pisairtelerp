@@ -172,11 +172,14 @@ async function receivePurchaseReceiptTx(tenantSlug: string, receiptId: string, d
       const sku = item.sku ?? item.product_id ?? item.description ?? "unknown";
       let prod: any = null;
       try {
+await tryBlock(async () => {
         [prod] = (await sql`
           select sku, stock_uom, current_stock, unit_cost from inventory_products
           where tenant_slug = ${tenantSlug} and sku = ${sku} limit 1
         `) as any[];
-      } catch { /* stock_uom column may not exist yet */ }
+      
+});
+} catch { /* stock_uom column may not exist yet */ }
       let stockQty = Number(item.received_qty);
       const stockUom = prod?.stock_uom ?? "Unit";
       if (item.uom && item.uom !== stockUom) {

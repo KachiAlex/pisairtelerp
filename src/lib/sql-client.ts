@@ -66,16 +66,32 @@ function runStatement(client: any, text: string, params: any[]): Promise<any> {
  * inside fn join the transaction (via AsyncLocalStorage); on throw → ROLLBACK.
  * Must be awaited serially per call site — a held client can't interleave.
  */
+const commitHooks = new AsyncLocalStorage<Array<() => void>>();
+
+/** Run fn once the enclosing transaction commits. Returns false when no
+ *  transaction is open, so the caller runs it directly. Hooks are dropped when
+ *  the transaction rolls back. */
+export function afterCommit(fn: () => void): boolean {
+  const hooks = commitHooks.getStore();
+  if (!hooks) return false;
+  hooks.push(fn);
+  return true;
+}
+
 export async function withTransaction<T>(fn: () => Promise<T>): Promise<T> {
   // Already inside a transaction? Join it — nested BEGINs aren't supported.
   if (txStore.getStore()) return fn();
   const pool = getPool();
   if (!pool) throw new Error("No database pool configured");
   const client = await pool.connect();
+  const hooks: Array<() => void> = [];
   try {
     await client.query("BEGIN");
-    const result = await txStore.run(client, fn);
+    const result = await commitHooks.run(hooks, () => txStore.run(client, fn));
     await client.query("COMMIT");
+    for (const hook of hooks) {
+      try { hook(); } catch (err) { console.error("afterCommit hook failed:", err); }
+    }
     return result;
   } catch (err) {
     try { await client.query("ROLLBACK"); } catch {}

@@ -13,7 +13,7 @@
 // deduped by (tenant, dedupe_key, channel, recipient) so retries/double-emits
 // are idempotent.
 
-import { sql as SQL } from "@/lib/sql-client";
+import { sql as SQL, afterCommit } from "@/lib/sql-client";
 import { sendEmail } from "@/lib/email";
 import { renderNotification } from "@/lib/notify/templates";
 
@@ -417,7 +417,15 @@ const WEBHOOK_EVENT_MAP: Record<string, "create" | "update" | "submit" | "cancel
   cancelled: "cancel", canceled: "cancel",
 };
 
+/** Inside a transaction the event is delivered after commit, so a rollback
+ *  never announces a change that didn't happen, and the write never runs on a
+ *  connection the transaction no longer owns. */
 export async function emitEvent(input: EmitEventInput): Promise<void> {
+  if (afterCommit(() => { void emitEventNow(input); })) return;
+  return emitEventNow(input);
+}
+
+async function emitEventNow(input: EmitEventInput): Promise<void> {
   try {
     const sql = SQL;
     await ensureNotifyTables();

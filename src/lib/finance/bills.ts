@@ -101,11 +101,15 @@ async function ensureBillTablesRun(sql = SQL) {
   await sql`alter table if exists bills add column if not exists wht_amount numeric(18,2) not null default 0`;
   await sql`alter table if exists bills add column if not exists approval_id text`;
   try {
+await tryBlock(async () => {
     await sql`select 1 from bills limit 1`;
     await sql`select 1 from bill_items limit 1`;
-  } catch {
+  
+});
+} catch {
     console.warn("Bill tables not found, creating...");
     try {
+await tryBlock(async () => {
       await db.query(`
         create table if not exists bills (
           id uuid primary key default gen_random_uuid(),
@@ -130,11 +134,14 @@ async function ensureBillTablesRun(sql = SQL) {
           updated_at timestamptz not null default now()
         )
       `);
-    } catch (e: any) {
+    
+});
+} catch (e: any) {
       console.warn('ensureBillTables: ignoring bills create error:', e.message);
     }
 
     try {
+await tryBlock(async () => {
       await db.query(`
         create table if not exists bill_items (
           id uuid primary key default gen_random_uuid(),
@@ -148,7 +155,9 @@ async function ensureBillTablesRun(sql = SQL) {
           metadata jsonb null
         )
       `);
-    } catch (e: any) {
+    
+});
+} catch (e: any) {
       console.warn('ensureBillTables: ignoring bill_items create error:', e.message);
     }
 
@@ -464,6 +473,7 @@ export async function createBill(payload: {
   }
 
   try {
+await tryBlock(async () => {
     const { emitEvent } = await import("@/lib/notify");
     const [v] = (await sql`select coalesce(display_name, legal_name) as name, email from vendors where id = ${payload.vendorId} and tenant_slug = ${payload.tenantSlug}`) as any[];
     void emitEvent({
@@ -480,7 +490,9 @@ export async function createBill(payload: {
         dueDate: payload.dueDate,
       },
     });
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("Failed to emit bill.created:", err);
   }
 
@@ -587,12 +599,15 @@ async function convertPOToBillTx(poId: string, payload: {
   // bill-the-full-order behavior.
   let receiptCount: any;
   try {
+await tryBlock(async () => {
     [receiptCount] = (await sql`
       select count(*)::int as c from purchase_receipts
       where purchase_order_id = ${poId} and tenant_slug = ${po.tenant_slug}
         and status = 'received'
     `) as any[];
-  } catch {
+  
+});
+} catch {
     receiptCount = { c: 0 };
   }
   const hasReceipts = Number(receiptCount?.c ?? 0) > 0;
@@ -602,6 +617,7 @@ async function convertPOToBillTx(poId: string, payload: {
     // Billed-so-far per line, keyed on sku (bill lines carry it via metadata).
     let billedRows: any[] = [];
     try {
+await tryBlock(async () => {
       billedRows = (await sql`
         select coalesce(bi.metadata->>'sku', bi.description) as line_key,
                sum(bi.quantity) as billed_qty
@@ -611,7 +627,9 @@ async function convertPOToBillTx(poId: string, payload: {
           and b.status not in ('rejected','cancelled','void')
         group by 1
       `) as any[];
-    } catch { /* bill_items metadata column may not exist yet */ }
+    
+});
+} catch { /* bill_items metadata column may not exist yet */ }
     const billedByKey = new Map(billedRows.map((r) => [String(r.line_key), Number(r.billed_qty)]));
     itemsToBill = poItems.map((item) => {
       const key = item.sku ?? item.description;
