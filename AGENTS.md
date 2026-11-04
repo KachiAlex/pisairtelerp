@@ -40,6 +40,7 @@
 ## Conventions
 
 - Canonical GL posting goes through `src/lib/finance/gl.ts` `postGLEntry` — never write journal_entries/journal_entry_lines directly.
+- Transactions (`withTransaction` in `src/lib/sql-client.ts`) run statements plainly — NOT under per-statement savepoints. A caught DB error inside a tx aborts it, so any `try/catch` or `.catch` that tolerates a failure MUST wrap the query in `tryStatement` (single call) or `tryBlock` (multi-statement body). `getSql()` (src/lib/db.ts) is a separate pool that never joins a tx — its callers are exempt. Fire-and-forget DB work must use `afterCommit` (see emitEvent/emitAutomationEvent). `scripts/savepoint-audit.mjs --check` re-audits; annotate provably-safe sites with `// savepoint-audit: safe — <reason>`.
 - Tables are provisioned at runtime via idempotent `ensure*Tables` (`CREATE TABLE IF NOT EXISTS`, `ALTER ... ADD COLUMN IF NOT EXISTS`); migrations in `db/migrations/` mirror them and must stay idempotent.
 - Postgres `date` columns come back as JS `Date` at local midnight — cast to `::text` in SQL before slicing, or WAT shifts the date back a day.
 - `journal_entry_lines` has no `tenant_slug` — tenant filtering joins through `journal_entries`.
