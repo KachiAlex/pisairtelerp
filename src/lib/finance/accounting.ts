@@ -3,7 +3,7 @@
  * Handles automatic journal entry generation for vendor transactions
  */
 
-import { db, sql as SQL, SqlClient } from "../sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { ensureGLTables, postGLEntry, GL_ACCOUNTS, type GLPartyType } from "./gl";
 
@@ -174,6 +174,7 @@ async function ensureAccountingTablesRun(sql = SQL) {
   // migration and src/lib/finance/gl.ts.
   await ensureGLTables();
   try {
+    await tryBlock(async () => {
     // Create chart of accounts table if not exists
     await sql`
       create table if not exists chart_of_accounts (
@@ -205,7 +206,7 @@ async function ensureAccountingTablesRun(sql = SQL) {
 
     // Seed default accounts if they don't exist
     await seedDefaultAccounts(sql);
-
+    });
   } catch (error) {
     console.error("Failed to ensure accounting tables:", error);
   }
