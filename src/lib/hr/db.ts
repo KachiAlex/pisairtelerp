@@ -1348,13 +1348,15 @@ export async function revokeDepartmentHeadRole(tenantSlug: string, userId: strin
 export async function getTenantUsers(tenantSlug: string) {
   const sql = SQL;
   try {
-    const rows = await sql`
-      select id, email, name
-      from admin_employees
-      where tenant_slug = ${tenantSlug} and status = 'active'
-      order by name
-    `;
-    return (rows as any[]).map((r) => ({ id: r.id, email: r.email, name: r.name }));
+    return await tryBlock(async () => {
+      const rows = await sql`
+        select id, email, name
+        from admin_employees
+        where tenant_slug = ${tenantSlug} and status = 'active'
+        order by name
+      `;
+      return (rows as any[]).map((r) => ({ id: r.id, email: r.email, name: r.name }));
+    });
   } catch (error) {
     console.error('Failed to get tenant users:', error);
     return [];
@@ -1412,14 +1414,14 @@ export async function deleteDepartment(id: string, tenantSlug: string): Promise<
 export async function listDepartmentsWithHeads(tenantSlug: string) {
   const sql = SQL;
   try {
-    const rows = await sql`
+    const rows = await tryBlock(() => sql`
       select d.*, coalesce(e.name, ta.name) as head_name, coalesce(e.email, ta.email) as head_email
       from admin_departments d
       left join admin_employees e on e.tenant_slug = d.tenant_slug and e.id = d.manager_id
       left join tenant_admins ta on ta.tenant_slug = d.tenant_slug and ta.id::text = d.manager_id
       where d.tenant_slug = ${tenantSlug}
       order by d.name
-    `;
+    `);
     return (rows as any[]).map((r) => ({
       ...normalizeDepartmentRow(r),
       headName: r.head_name ?? null,
@@ -1469,7 +1471,7 @@ export async function isLateForShift(
   if (!/^\d{1,2}:\d{2}/.test(checkInTime)) return null;
   const dow = new Date(`${workDate}T00:00:00Z`).getUTCDay();
   try {
-    const rows = await sql`
+    const rows = await tryBlock(() => sql`
       select s.start_time, s.grace_minutes
       from admin_shift_assignments a
       join admin_shifts s on s.tenant_slug = a.tenant_slug and s.id = a.shift_id
@@ -1477,7 +1479,7 @@ export async function isLateForShift(
         and a.effective_from <= ${workDate} and (a.effective_to is null or a.effective_to >= ${workDate})
         and ${dow} = any(s.days_of_week) and s.is_active
       order by a.effective_from desc limit 1
-    `;
+    `);
     const shift = (rows as any[])[0];
     if (!shift) return null;
     const [h, m] = checkInTime.split(":").map(Number);
@@ -1785,11 +1787,11 @@ export async function countLeaveDays(tenantSlug: string, startDate: string, endD
   const total = leaveDaysInclusive(startDate, endDate);
   if (total <= 0) return 0;
   try {
-    const rows = (await SQL`
+    const rows = (await tryBlock(() => SQL`
       select count(*)::int as c from admin_holidays
       where tenant_slug = ${tenantSlug}
         and holiday_date between ${startDate}::date and ${endDate}::date
-    `) as any[];
+    `)) as any[];
     return Math.max(0, total - Number(rows[0]?.c ?? 0));
   } catch {
     return total;
