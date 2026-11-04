@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { sql as SQL, SqlClient } from "../sql-client";
+import { sql as SQL, SqlClient, tryBlock } from "../sql-client";
 import { getBomByProductSku, explodeBom } from "./bom";
 import { createJournalEntry } from "../finance/accounting";
 import { ensureOnce } from "@/lib/ensure-once";
@@ -618,12 +618,14 @@ export async function consumeMaterial(
 async function getComponentUnitCost(sku: string, tenantSlug: string): Promise<number> {
   const sql = SQL;
   try {
-    const [row] = (await sql`
-      select unit_cost from inventory_products
-      where tenant_slug = ${tenantSlug} and sku = ${sku}
-      limit 1
-    `) as any[];
-    return row ? Number(row.unit_cost) : 0;
+    return await tryBlock(async () => {
+      const [row] = (await sql`
+        select unit_cost from inventory_products
+        where tenant_slug = ${tenantSlug} and sku = ${sku}
+        limit 1
+      `) as any[];
+      return row ? Number(row.unit_cost) : 0;
+    });
   } catch {
     return 0;
   }

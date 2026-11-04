@@ -7,7 +7,7 @@ import {
   type FinanceExpenseCategoryRecord,
   type FinanceTrendPointRecord,
 } from "@/lib/finance/db";
-import { db, sql as SQL } from "../sql-client";
+import { db, sql as SQL, tryBlock } from "../sql-client";
 
 /* using imported SQL */
 const DEFAULT_CURRENCY = "₦";
@@ -742,11 +742,13 @@ export async function approveExpense(
   approval: { approverRole: string; approverId: string; approverName: string; action: "APPROVED" | "REJECTED" }
 ): Promise<Expense | null> {
   try {
-    const result = await db.query(
-      `UPDATE expenses SET approval_status = $1, approved_by = $2, approved_at = CURRENT_TIMESTAMP WHERE id = $3 AND tenant_slug = $4 RETURNING *`,
-      [approval.action, approval.approverId, expenseId, tenantSlug]
-    );
-    return (result as any).rows?.[0] || null;
+    return await tryBlock(async () => {
+      const result = await db.query(
+        `UPDATE expenses SET approval_status = $1, approved_by = $2, approved_at = CURRENT_TIMESTAMP WHERE id = $3 AND tenant_slug = $4 RETURNING *`,
+        [approval.action, approval.approverId, expenseId, tenantSlug]
+      );
+      return (result as any).rows?.[0] || null;
+    });
   } catch (error) {
     console.error("Error approving expense:", error);
     return null;
