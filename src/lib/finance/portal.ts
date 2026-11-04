@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { sql as SQL } from "../sql-client";
+import { sql as SQL, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 export function ensurePortalTables(...args: Parameters<typeof ensurePortalTablesRun>) {
@@ -156,6 +156,7 @@ export async function portalView(token: string): Promise<
   `) as any[];
   let purchaseOrders: any[] = [];
   try {
+await tryBlock(async () => {
     purchaseOrders = (await sql`
       select id, coalesce(po_number, order_number, id) as po_number, coalesce(issued_date::text, order_date) as order_date, status, coalesce(total_amount, total) as total
       from purchase_orders
@@ -163,7 +164,9 @@ export async function portalView(token: string): Promise<
         and (vendor_id = ${partyId ?? ""} or supplier_id = ${partyId ?? ""} or supplier_name = ${partyName})
       order by created_at desc limit 200
     `) as any[];
-  } catch {
+  
+});
+} catch {
     purchaseOrders = [];
   }
   return {

@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "crypto";
 
-import { db } from "@/lib/sql-client";
+import { db, tryBlock } from "@/lib/sql-client";
 import { webhookUrlAllowed } from "@/lib/automation/connectors";
 
 // Outbound doc-event webhook subscriptions with HMAC signing + retry queue.
@@ -127,6 +127,7 @@ export async function processDeliveries(limit = 25) {
   let delivered = 0, failed = 0;
   for (const d of rows) {
     try {
+await tryBlock(async () => {
       const code = await deliver(d, d);
       if (code >= 200 && code < 300) {
         await db.query(
@@ -138,7 +139,9 @@ export async function processDeliveries(limit = 25) {
       } else {
         throw new Error(`HTTP ${code}`);
       }
-    } catch (err) {
+    
+});
+} catch (err) {
       const attempts = d.attempts + 1;
       const dead = attempts >= (d.max_retries ?? 3);
       const backoffMin = Math.pow(2, attempts) * 5;

@@ -3,7 +3,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import type {
   JobRequisitionRecord,
   CandidateRecord,
@@ -1456,6 +1456,7 @@ export async function runBatchAIScreening(
     // Record screening history
     const histId = randomUUID();
     try {
+await tryBlock(async () => {
       await sql`
         insert into admin_screening_history (
           id, tenant_slug, requisition_id, application_id, candidate_id, candidate_name,
@@ -1468,7 +1469,9 @@ export async function runBatchAIScreening(
           ${JSON.stringify(configSnapshot)}::jsonb, ${runId}
         )
       `;
-    } catch (e) { console.error('Screening history insert failed:', (e as any)?.message); }
+    
+});
+} catch (e) { console.error('Screening history insert failed:', (e as any)?.message); }
   }
 
   const talentPooled = autoRejected.filter((s) => autoTalentPoolRejected).length;

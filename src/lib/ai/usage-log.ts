@@ -7,6 +7,7 @@
 
 import { getSql } from "@/lib/db";
 import { ensureOnce } from "@/lib/ensure-once";
+import { tryBlock } from "@/lib/sql-client";
 
 // ─── Types ───
 
@@ -65,6 +66,7 @@ async function ensureUsageTableRun(): Promise<void> {
   if (tableEnsured) return;
   const sql = getSql();
   try {
+await tryBlock(async () => {
     await sql`
       create table if not exists ai_usage_log (
         id text primary key,
@@ -83,7 +85,9 @@ async function ensureUsageTableRun(): Promise<void> {
     await sql`create index if not exists ai_usage_log_created_idx on ai_usage_log(created_at)`;
     await sql`create index if not exists ai_usage_log_capability_idx on ai_usage_log(capability)`;
     tableEnsured = true;
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("[ai/usage-log] Failed to ensure ai_usage_log table:", err);
   }
 }
@@ -101,6 +105,7 @@ export async function logAgentCall(params: {
   errorMessage?: string;
 }): Promise<void> {
   try {
+await tryBlock(async () => {
     await ensureUsageTable();
     const sql = getSql();
     const id = `aul_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -108,7 +113,9 @@ export async function logAgentCall(params: {
       insert into ai_usage_log (id, tenant_slug, capability, source, success, duration_ms, model, conversation_id, error_message)
       values (${id}, ${params.tenantSlug}, ${params.capability}, ${params.source}, ${params.success}, ${params.durationMs}, ${params.model || null}, ${params.conversationId || null}, ${params.errorMessage || null})
     `;
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("[ai/usage-log] Failed to log agent call:", err);
   }
 }
@@ -124,6 +131,7 @@ export async function checkQuota(tenantSlug: string): Promise<QuotaStatus> {
 
   try {
     try {
+await tryBlock(async () => {
       const limitRows = await sql`
         SELECT lt.daily_ai_limit, lt.monthly_ai_limit
         FROM licenses l
@@ -135,7 +143,9 @@ export async function checkQuota(tenantSlug: string): Promise<QuotaStatus> {
         dailyLimit = (limitRows[0] as any).daily_ai_limit ?? DEFAULT_DAILY_LIMIT;
         monthlyLimit = (limitRows[0] as any).monthly_ai_limit ?? DEFAULT_MONTHLY_LIMIT;
       }
-    } catch {
+    
+});
+} catch {
       // fall back to defaults if license_tiers columns don't exist yet
     }
 

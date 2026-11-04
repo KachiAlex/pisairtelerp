@@ -114,6 +114,7 @@ export function ensureApprovalTables(...args: Parameters<typeof ensureApprovalTa
 
 async function ensureApprovalTablesRun(sql = SQL) {
   try {
+await tryBlock(async () => {
     // Approval rules table
     await sql`
       create table if not exists approval_rules (
@@ -168,7 +169,9 @@ async function ensureApprovalTablesRun(sql = SQL) {
       sql`create index if not exists approval_delegates_lookup_idx on approval_delegates (tenant_slug, delegate_id, delegator_id)`
     ]);
 
-  } catch (error) {
+  
+});
+} catch (error) {
     console.error("Failed to ensure approval tables:", error);
   }
 }
@@ -1833,6 +1836,7 @@ async function resolveRequesterNames(tenantSlug: string, ids: string[]): Promise
   const map = new Map<string, string>();
   if (ids.length === 0) return map;
   try {
+await tryBlock(async () => {
     const employees = (await db.query<any>(
       `select id, name, email from admin_employees where tenant_slug = $1 and (id = any($2) or lower(email) = any($2))`,
       [tenantSlug, ids.map((i) => String(i).toLowerCase())]
@@ -1849,7 +1853,9 @@ async function resolveRequesterNames(tenantSlug: string, ids: string[]): Promise
       map.set(a.id, a.name);
       if (a.email) map.set(String(a.email).toLowerCase(), a.name);
     }
-  } catch {
+  
+});
+} catch {
     // best-effort name resolution
   }
   return map;

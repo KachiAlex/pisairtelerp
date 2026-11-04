@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveEmployeeSession, type EmployeeSession } from "@/lib/hr/auth";
 import { loadPortalPermissions, isTenantSuspended } from "@/lib/api-auth";
-import { sql as SQL } from "@/lib/sql-client";
+import { sql as SQL, tryBlock } from "@/lib/sql-client";
 
 export type CrmVisibilityScope = "all" | "team" | "mine";
 
@@ -30,13 +30,16 @@ export async function resolveCrmAuth(request: NextRequest): Promise<CrmAuthResul
 
   if (!departmentId) {
     try {
+await tryBlock(async () => {
       const rows = await SQL`
         select department_id from admin_employees
         where id = ${session.id} and tenant_slug = ${session.tenantSlug}
         limit 1
       `;
       departmentId = (rows as any[])[0]?.department_id || "";
-    } catch {}
+    
+});
+} catch {}
   }
 
   let scope: CrmVisibilityScope = "mine";

@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { sql as SQL, withTransaction } from "../sql-client";
+import { sql as SQL, withTransaction, tryBlock } from "../sql-client";
 
 /**
  * Delivery Notes — the outbound mirror of purchase receipts. A DN records
@@ -170,6 +170,7 @@ async function deliverDeliveryNoteTx(tenantSlug: string, noteId: string) {
 
   for (const item of items) {
     try {
+await tryBlock(async () => {
       const sku = item.sku ?? item.product_id ?? item.description ?? "unknown";
       let stockQty = Number(item.delivered_qty);
       if (item.uom) {
@@ -195,7 +196,9 @@ async function deliverDeliveryNoteTx(tenantSlug: string, noteId: string) {
         warehouseId: note.warehouse_id ?? undefined,
         notes: `Delivery note ${note.note_number}`,
       } as any);
-    } catch (err) {
+    
+});
+} catch (err) {
       console.error(`Delivery stock-out failed for line ${item.id}:`, err);
     }
   }

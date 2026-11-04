@@ -215,13 +215,13 @@ export async function invoiceTrends(f: AdvReportFilter & { kind: "sales" | "purc
 export async function salesPaymentSummary(f: AdvReportFilter) {
   const params: any[] = [f.tenantSlug];
   const where = `p.tenant_slug = $1${rangeClause(f, "p.payment_date", params)}`;
-  const { rows } = await db.query(
+  const { rows } = await tryStatement(() => (db.query(
     `select p.method, count(*) payments, sum(p.net_amount) amount
      from finance_payments p
      where ${where}
      group by p.method order by amount desc`,
     params,
-  ).catch(() => ({ rows: [] as any[] }));
+  ))).catch(() => ({ rows: [] as any[] }));
   const rparams: any[] = [f.tenantSlug];
   const rwhere = `tenant_slug = $1 and direction = 'sales' and status <> 'cancelled'${rangeClause(f, "created_at::date", rparams)}`;
   const { rows: ret } = await tryStatement(() => db.query(
@@ -239,7 +239,7 @@ export async function bankReconciliationStatement(f: AdvReportFilter & { account
   let where = `e.tenant_slug = $1 and a.account_type = 'ASSET' and a.account_code like '1%'`;
   if (f.accountCode) { params.push(f.accountCode); where += ` and a.account_code = $${params.length}`; }
   if (f.asOfDate) { params.push(f.asOfDate); where += ` and e.posting_date <= $${params.length}`; }
-  const { rows } = await db.query(
+  const { rows } = await tryStatement(() => (db.query(
     `select a.account_code, a.account_name,
             sum(l.debit - l.credit) book_balance,
             sum(case when s.reconciled_at is not null then l.debit - l.credit else 0 end) reconciled_balance
@@ -251,7 +251,7 @@ export async function bankReconciliationStatement(f: AdvReportFilter & { account
      group by a.account_code, a.account_name
      order by a.account_code`,
     params,
-  ).catch(() => ({ rows: [] as any[] }));
+  ))).catch(() => ({ rows: [] as any[] }));
   return rows;
 }
 
@@ -310,7 +310,7 @@ export async function posRegister(f: AdvReportFilter) {
   const params: any[] = [f.tenantSlug];
   let where = `tenant_slug = $1 and status = 'completed'`;
   where += rangeClause(f, "created_at::date", params);
-  const { rows } = await db.query(
+  const { rows } = await tryStatement(() => (db.query(
     `select receipt_no, created_at::text, customer_name, payment_method,
             net_amount, tax_amount, total_amount, discount_amount,
             shift_id, register_id, created_by
@@ -318,7 +318,7 @@ export async function posRegister(f: AdvReportFilter) {
      where ${where}
      order by created_at desc`,
     params,
-  ).catch(() => ({ rows: [] as any[] }));
+  ))).catch(() => ({ rows: [] as any[] }));
   const totals = (rows as any[]).reduce(
     (t, r) => ({
       net: t.net + Number(r.net_amount), tax: t.tax + Number(r.tax_amount),

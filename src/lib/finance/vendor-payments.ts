@@ -68,9 +68,12 @@ export function ensurePaymentTables(...args: Parameters<typeof ensurePaymentTabl
 
 async function ensurePaymentTablesRun(sql = SQL) {
   try {
+await tryBlock(async () => {
     await sql`select 1 from vendor_payments limit 1`;
     await sql`select 1 from vendor_payment_applications limit 1`;
-  } catch {
+  
+});
+} catch {
     console.warn("Payment tables not found, ensure migration has run");
   }
   await sql`alter table vendor_payments add column if not exists approval_id text`;
@@ -322,6 +325,7 @@ export async function createVendorPayment(payload: {
       const riskFlags: string[] = [];
       let bankChangedAt: string | null = null;
       try {
+await tryBlock(async () => {
         const [v] = (await sql`
           select bank_details_changed_at::text as changed_at
           from vendors where id = ${payload.vendorId} and tenant_slug = ${payload.tenantSlug}
@@ -331,8 +335,11 @@ export async function createVendorPayment(payload: {
         if (bankChangedAt && Date.now() - new Date(bankChangedAt).getTime() < 30 * 86400000) {
           riskFlags.push("vendor_bank_recently_changed");
         }
-      } catch { /* column may predate the gate migration */ }
+      
+});
+} catch { /* column may predate the gate migration */ }
       try {
+await tryBlock(async () => {
         const [hist] = (await sql`
           select count(*)::int as prior,
                  count(*) filter (where created_at > now() - interval '7 days')::int as last_week
@@ -344,7 +351,9 @@ export async function createVendorPayment(payload: {
         if (Number(hist?.prior ?? 0) === 0) riskFlags.push("first_time_payee");
         // Velocity — 3+ payments to the same vendor inside a week.
         else if (Number(hist?.last_week ?? 0) >= 3) riskFlags.push("payment_velocity");
-      } catch { /* history check is best-effort */ }
+      
+});
+} catch { /* history check is best-effort */ }
       // Off-hours request — outside 07:00–19:00 WAT (UTC+1) or on a weekend.
       const now = new Date();
       const watHour = (now.getUTCHours() + 1) % 24;
@@ -378,6 +387,7 @@ export async function createVendorPayment(payload: {
   }
 
   try {
+await tryBlock(async () => {
     const { emitEvent } = await import("@/lib/notify");
     const [v] = (await sql`select coalesce(display_name, legal_name) as name, email from vendors where id = ${payload.vendorId} and tenant_slug = ${payload.tenantSlug}`) as any[];
     void emitEvent({
@@ -393,7 +403,9 @@ export async function createVendorPayment(payload: {
         partyEmail: v?.email ?? null,
       },
     });
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("Failed to emit vendor_payment.made:", err);
   }
 

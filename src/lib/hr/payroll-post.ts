@@ -5,7 +5,7 @@
  * AND the approvals engine's payroll_run outcome — a gated run's terminal
  * approval executes the same atomic claim + JE posting this function performs.
  */
-import { sql } from "@/lib/sql-client";
+import { sql, tryBlock } from "@/lib/sql-client";
 import { createJournalEntry } from "@/lib/finance/accounting";
 import { logHrAudit } from "@/lib/hr/db";
 
@@ -47,6 +47,7 @@ export async function postPayrollAccrual(payload: {
   // legacy rows without a breakdown fall back to the lumped 2310 residual.
   let split: any = null;
   try {
+await tryBlock(async () => {
     const rows = await sql`
       select
         coalesce(sum(e.tax),0)::numeric(15,2) as paye,
@@ -63,7 +64,9 @@ export async function postPayrollAccrual(payload: {
       where e.tenant_slug = ${tenantSlug} and e.run_id = ${id}
     ` as any[];
     split = rows[0] ?? null;
-  } catch {
+  
+});
+} catch {
     // statutory_breakdown/employer_cost columns predate this release — fall
     // back to the lumped deductions payable line.
     split = null;

@@ -1,3 +1,4 @@
+import { tryBlock, tryStatement } from "@/lib/sql-client";
 /**
  * Unified AI Agent Core
  *
@@ -593,6 +594,7 @@ async function handleAppraisePerformance(
   // Fetch data
   let tasks: any[] = [];
   try {
+await tryBlock(async () => {
     tasks = await SQL`
       SELECT id, title, description, expected_outcome, weight, is_kpi, frequency, due_date, status, completion_note
       FROM admin_staff_tasks
@@ -600,7 +602,9 @@ async function handleAppraisePerformance(
         AND created_at >= ${periodStart.toISOString()}
       ORDER BY created_at DESC LIMIT 200
     `;
-  } catch {
+  
+});
+} catch {
     tasks = await SQL`
       SELECT id, title, description, frequency, due_date, status
       FROM admin_staff_tasks
@@ -611,6 +615,7 @@ async function handleAppraisePerformance(
 
   let reports: any[] = [];
   try {
+await tryBlock(async () => {
     reports = await SQL`
       SELECT id, title, report_type, report_date, objectives, achievements, challenges,
              next_steps, meetings, blockers, activities, additional_notes, refined_text,
@@ -620,7 +625,9 @@ async function handleAppraisePerformance(
         AND submitted_at >= ${periodStart.toISOString()}
       ORDER BY submitted_at DESC LIMIT 100
     `;
-  } catch {
+  
+});
+} catch {
     reports = await SQL`
       SELECT id, title, report_type, report_date, objectives, achievements, status, submitted_at
       FROM admin_staff_reports
@@ -631,6 +638,7 @@ async function handleAppraisePerformance(
 
   let attendance: any[] = [];
   try {
+await tryBlock(async () => {
     attendance = await SQL`
       SELECT attendance_status as status, check_in_time as check_in,
              check_out_time as check_out, work_date as date
@@ -639,7 +647,9 @@ async function handleAppraisePerformance(
         AND work_date >= ${periodStart.toISOString().split("T")[0]}
       ORDER BY work_date DESC LIMIT 90
     `;
-  } catch {}
+  
+});
+} catch {}
 
   let peerFeedback: any[] = [];
   try { peerFeedback = await getPeerFeedbackForEmployee(tenantSlug, employee.id); } catch {}
@@ -736,6 +746,7 @@ async function handleSummarize(
       let appraisals: any[] = [];
       if (empIds.length > 0) {
         try {
+await tryBlock(async () => {
           appraisals = await SQL`
             select * from admin_employee_appraisals
             where tenant_slug = ${tenantSlug}
@@ -743,12 +754,15 @@ async function handleSummarize(
               and created_at >= ${periodStart.toISOString()}
             order by created_at desc limit 50
           `;
-        } catch {}
+        
+});
+} catch {}
       }
 
       let reports: any[] = [];
       if (empIds.length > 0) {
         try {
+await tryBlock(async () => {
           reports = await SQL`
             select id, employee_id, title, report_type, status, submitted_at
             from admin_staff_reports
@@ -757,7 +771,9 @@ async function handleSummarize(
               and submitted_at >= ${periodStart.toISOString()}
             order by submitted_at desc limit 100
           `;
-        } catch {}
+        
+});
+} catch {}
       }
 
       contextData = { employees, appraisals, reports };
@@ -779,19 +795,22 @@ async function handleSummarize(
 
     case "procurement": {
       try {
+await tryBlock(async () => {
         const requisitions = await SQL`
           select * from procurement_requisitions
           where tenant_slug = ${tenantSlug}
           order by created_at desc limit 50
         `;
-        const purchaseOrders = await Promise.resolve(SQL`
+        const purchaseOrders = await tryStatement(() => (Promise.resolve(SQL`
           select * from purchase_orders
           where tenant_slug = ${tenantSlug}
           order by created_at desc limit 50
-        `).catch(() => [] as any[]);
+        `))).catch(() => [] as any[]);
         contextData = { requisitions, purchaseOrders };
         contextDescription = `Procurement summary: ${(requisitions as any[]).length} requisitions, ${(purchaseOrders as any[]).length} purchase orders`;
-      } catch {
+      
+});
+} catch {
         contextData = { requisitions: [], note: "Procurement tables not yet initialized" };
         contextDescription = "Procurement summary (no data available)";
       }
@@ -822,23 +841,23 @@ async function handleSummarize(
       if (!employee) throw new Error("Employee not found");
       const resolvedEmployeeId = employee.id;
 
-      const tasks = await Promise.resolve(SQL`
+      const tasks = await tryStatement(() => (Promise.resolve(SQL`
         select id, title, status, is_kpi, due_date from admin_staff_tasks
         where tenant_slug = ${tenantSlug} and employee_id = ${resolvedEmployeeId}
         order by created_at desc limit 50
-      `).catch(() => [] as any[]);
+      `))).catch(() => [] as any[]);
 
-      const reports = await Promise.resolve(SQL`
+      const reports = await tryStatement(() => (Promise.resolve(SQL`
         select id, title, report_type, status, submitted_at from admin_staff_reports
         where tenant_slug = ${tenantSlug} and employee_id = ${resolvedEmployeeId}
         order by submitted_at desc limit 20
-      `).catch(() => [] as any[]);
+      `))).catch(() => [] as any[]);
 
-      const appraisals = await Promise.resolve(SQL`
+      const appraisals = await tryStatement(() => (Promise.resolve(SQL`
         select * from admin_employee_appraisals
         where tenant_slug = ${tenantSlug} and employee_id = ${resolvedEmployeeId}
         order by created_at desc limit 5
-      `).catch(() => [] as any[]);
+      `))).catch(() => [] as any[]);
 
       contextData = { employee, tasks, reports, appraisals };
       contextDescription = `Employee summary for ${employee.name}`;
@@ -1090,6 +1109,7 @@ async function handleProactiveInsights(
   // 1. Appraisal score drops
   if (shouldCheck("appraisals")) {
     try {
+await tryBlock(async () => {
       const recentAppraisals = await SQL`
         select employee_id, overall_score, created_at,
                lag(overall_score) over (partition by employee_id order by created_at) as prev_score
@@ -1111,12 +1131,15 @@ async function handleProactiveInsights(
           });
         }
       }
-    } catch {}
+    
+});
+} catch {}
   }
 
   // 2. Missing reports (employees who haven't reported in 5+ days)
   if (shouldCheck("reports")) {
     try {
+await tryBlock(async () => {
       const fiveDaysAgo = new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString();
       const employees = await SQL`
         select e.id, e.name, e.email, e.department_id
@@ -1139,12 +1162,15 @@ async function handleProactiveInsights(
           recommendedAction: "Send reminders and check if any blockers are preventing report submission",
         });
       }
-    } catch {}
+    
+});
+} catch {}
   }
 
   // 3. Top candidates ready for interview
   if (shouldCheck("recruitment")) {
     try {
+await tryBlock(async () => {
       const topCandidates = await SQL`
         select a.id as application_id, a.requisition_id, a.ai_score, c.full_name,
                r.job_title
@@ -1167,12 +1193,15 @@ async function handleProactiveInsights(
           recommendedAction: "Move top candidates to interview stage before they accept other offers",
         });
       }
-    } catch {}
+    
+});
+} catch {}
   }
 
   // 4. Stale CRM leads (no activity in 14+ days)
   if (shouldCheck("crm")) {
     try {
+await tryBlock(async () => {
       const staleLeads = await SQL`
         select id, company_name, contact_name, stage, created_at, updated_at
         from crm_leads
@@ -1192,12 +1221,15 @@ async function handleProactiveInsights(
           recommendedAction: "Re-engage stale leads or move them to a nurture sequence",
         });
       }
-    } catch {}
+    
+});
+} catch {}
   }
 
   // 5. Procurement budget overruns
   if (shouldCheck("procurement")) {
     try {
+await tryBlock(async () => {
       const expensiveReqs = await SQL`
         select id, notes, created_at,
                (select sum(quantity * unit_cost) from procurement_requisition_items where requisition_id = r.id) as total_value
@@ -1218,12 +1250,15 @@ async function handleProactiveInsights(
           recommendedAction: "Review high-value requisitions for budget alignment and approval urgency",
         });
       }
-    } catch {}
+    
+});
+} catch {}
   }
 
   // 6. Attendance anomalies
   if (shouldCheck("attendance")) {
     try {
+await tryBlock(async () => {
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split("T")[0];
       const attendanceStats = await SQL`
         select employee_id,
@@ -1248,7 +1283,9 @@ async function handleProactiveInsights(
           recommendedAction: "Investigate cause and discuss with the employee; consider formal review if pattern continues",
         });
       }
-    } catch {}
+    
+});
+} catch {}
   }
 
   // Filter by min severity
@@ -1389,6 +1426,7 @@ let convTableEnsured = false;
 async function ensureConversationTable(): Promise<void> {
   if (convTableEnsured) return;
   try {
+await tryBlock(async () => {
     const { sql } = await import("@/lib/sql-client");
     await sql`
       create table if not exists ai_conversations (
@@ -1401,7 +1439,9 @@ async function ensureConversationTable(): Promise<void> {
     `;
     await sql`create index if not exists ai_conversations_tenant_idx on ai_conversations(tenant_slug)`;
     convTableEnsured = true;
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("[ai/agent] Failed to ensure ai_conversations table:", err);
   }
 }
@@ -1419,6 +1459,7 @@ function summarizeResult(result: unknown): string {
 
 async function addTurn(id: string, tenantSlug: string, turn: ConversationTurn): Promise<void> {
   try {
+await tryBlock(async () => {
     await ensureConversationTable();
     const { sql } = await import("@/lib/sql-client");
 
@@ -1444,7 +1485,9 @@ async function addTurn(id: string, tenantSlug: string, turn: ConversationTurn): 
       values (${id}, ${tenantSlug}, ${JSON.stringify(turns)}::jsonb, now(), now())
       on conflict (id) do update set turns = ${JSON.stringify(turns)}::jsonb, updated_at = now()
     `;
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("[ai/agent] Failed to save conversation turn:", err);
   }
 }

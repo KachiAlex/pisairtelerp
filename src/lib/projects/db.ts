@@ -3,7 +3,7 @@
  * Handles all project-related database operations
  */
 
-import { db } from "../sql-client";
+import { db, tryBlock } from "../sql-client";
 import {
   Project,
   Workstream,
@@ -784,6 +784,7 @@ export async function getHODsForEmployees(
   const result = new Map<string, { hodId: string; hodName: string; departmentName: string }>();
   if (employeeIds.length === 0) return result;
   try {
+await tryBlock(async () => {
     const res = await db.query(
       `
       SELECT e.id AS employee_id, d.manager_id AS hod_id, m.name AS hod_name, d.name AS department_name
@@ -801,7 +802,9 @@ export async function getHODsForEmployees(
         departmentName: row.department_name ?? "",
       });
     }
-  } catch (error) {
+  
+});
+} catch (error) {
     console.error("Error fetching HODs for employees:", error);
   }
   return result;

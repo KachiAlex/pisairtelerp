@@ -19,7 +19,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { db, sql as SQL, SqlClient, tryStatement, withTransaction as sharedWithTransaction } from "../sql-client";
+import { db, sql as SQL, SqlClient, tryStatement, withTransaction as sharedWithTransaction, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 export type GLAccountType = "asset" | "liability" | "equity" | "revenue" | "expense";
@@ -198,6 +198,7 @@ export function ensureGLTables() {
 async function ensureGLTablesRun() {
   const sql = SQL;
   try {
+await tryBlock(async () => {
     await sql`create table if not exists journal_entries (
       id uuid primary key default gen_random_uuid(),
       tenant_slug text,
@@ -241,12 +242,15 @@ async function ensureGLTablesRun() {
     await tryStatement(() => sql`alter table if exists journal_entries alter column reference_id type text using reference_id::text`).catch(() => undefined);
     await tryStatement(() => sql`alter table if exists journal_entries alter column created_by type text using created_by::text`).catch(() => undefined);
     try {
+await tryBlock(async () => {
       await sql`alter table if exists journal_entries drop constraint if exists journal_entries_reference_type_check`;
       await sql`alter table if exists journal_entries drop constraint if exists journal_entries_journal_type_check`;
       await sql`alter table if exists journal_entries drop constraint if exists journal_entries_approval_status_check`;
       await sql`alter table if exists fiscal_periods drop constraint if exists fiscal_periods_status_check`;
       await sql`alter table if exists fiscal_periods drop constraint if exists fiscal_periods_period_number_check`;
-    } catch {
+    
+});
+} catch {
       /* constraints absent */
     }
 
@@ -273,6 +277,7 @@ async function ensureGLTablesRun() {
     await sql`alter table if exists journal_entry_lines add column if not exists project_id text`;
     await sql`alter table if exists journal_entry_lines add column if not exists cost_center_id text`;
     try {
+await tryBlock(async () => {
       // Dimension columns are uuid on some schema generations; callers pass
       // arbitrary text ids (branches, cost centers), so normalize to text.
       for (const col of ["branch_id", "department_id", "project_id", "cost_center_id"]) {
@@ -280,7 +285,9 @@ async function ensureGLTablesRun() {
           `alter table journal_entry_lines alter column ${col} type text using ${col}::text`
         )).catch(() => undefined);
       }
-    } catch {
+    
+});
+} catch {
       /* columns missing or already text */
     }
 
@@ -384,7 +391,9 @@ async function ensureGLTablesRun() {
       created_at timestamptz not null default now(),
       updated_at timestamptz not null default now()
     )`;
-  } catch (error) {
+  
+});
+} catch (error) {
     console.error("ensureGLTables failed:", error);
   }
 }
@@ -453,13 +462,16 @@ async function ensureGLAccount(
 
   let currency = "NGN";
   try {
+await tryBlock(async () => {
     const t = await q(
       `select coalesce(settings->>'baseCurrency', settings->>'currency') as c
        from tenants where slug = $1`,
       [tenantSlug]
     );
     if (t[0]?.c) currency = t[0].c;
-  } catch {
+  
+});
+} catch {
     /* tenants table unreadable — fall back to NGN */
   }
 
@@ -642,11 +654,11 @@ export async function postGLEntry(input: PostGLEntryInput): Promise<GLEntryResul
   // Tenant-defined dimension enforcement: dimensions marked required for this
   // voucher type must be present (and within allowed_values) on every line.
   if (input.referenceType) {
-    const { rows: dims } = await db.query(
+    const { rows: dims } = await tryStatement(() => (db.query(
       `select dimension_key, label, allowed_values from accounting_dimensions
        where tenant_slug = $1 and active and required_for @> $2::jsonb`,
       [input.tenantSlug, JSON.stringify([input.referenceType])],
-    ).catch(() => ({ rows: [] }));
+    ))).catch(() => ({ rows: [] }));
     for (const dim of dims as any[]) {
       const allowed = Array.isArray(dim.allowed_values) ? dim.allowed_values.map(String) : null;
       input.lines.forEach((line, i) => {
@@ -1039,6 +1051,7 @@ export async function closeFiscalPeriod(
   // Snapshot per-account closing balances (ERPNext Account Closing Balance):
   // immutable per-period record used by fast-report paths and health checks.
   try {
+await tryBlock(async () => {
     await db.query(`create table if not exists account_closing_balance (
       id uuid primary key default gen_random_uuid(),
       tenant_slug text not null,
@@ -1070,7 +1083,9 @@ export async function closeFiscalPeriod(
          set debit = excluded.debit, credit = excluded.credit, closing_balance = excluded.closing_balance`,
       [tenantSlug, periodId, end],
     );
-  } catch (e) {
+  
+});
+} catch (e) {
     console.error("account_closing_balance snapshot failed:", e);
   }
 

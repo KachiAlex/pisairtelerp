@@ -3,7 +3,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import { ensureAdminTables } from "@/lib/admin/db";
 import { ensureAttendanceVerificationTables } from "@/lib/attendance-verification";
 import { emitAutomationEvent } from "@/lib/automation/emit";
@@ -81,12 +81,15 @@ export async function logHrAudit(params: {
   ipAddress?: string | null;
 }): Promise<void> {
   try {
+await tryBlock(async () => {
     const id = randomUUID();
     await SQL`
       insert into admin_audit_logs (id, tenant_slug, user_id, action, resource, resource_id, changes, ip_address, created_at)
       values (${id}, ${params.tenantSlug}, ${params.userId ?? "system"}, ${params.action}, ${params.resource}, ${params.resourceId}, ${params.changes ? JSON.stringify(params.changes) : null}, ${params.ipAddress ?? null}, now())
     `;
-  } catch (e) {
+  
+});
+} catch (e) {
     console.error("HR audit log failed:", (e as any)?.message);
   }
 }
@@ -216,6 +219,7 @@ async function ensureHrTablesRun(sql: SqlClient = SQL) {
   await sql`alter table if exists attendance_records add column if not exists override_by_user_id text`;
   await sql`alter table if exists attendance_records add column if not exists updated_at timestamptz default now()`;
   try {
+await tryBlock(async () => {
     const tableCheck = await sql`select 1 from pg_class where relname = 'admin_attendance' and relkind = 'r'`;
     if ((tableCheck as any[]).length > 0) {
       await sql`
@@ -225,11 +229,17 @@ async function ensureHrTablesRun(sql: SqlClient = SQL) {
         on conflict do nothing
       `;
     }
-  } catch (e) { /* admin_attendance may not exist as a table */ }
+  
+});
+} catch (e) { /* admin_attendance may not exist as a table */ }
   try {
+await tryBlock(async () => {
     await sql`drop table if exists admin_attendance`;
-  } catch (e) { /* ignore if cannot drop */ }
+  
+});
+} catch (e) { /* ignore if cannot drop */ }
   try {
+await tryBlock(async () => {
     await sql`
     create or replace view admin_attendance as
     select
@@ -258,7 +268,9 @@ async function ensureHrTablesRun(sql: SqlClient = SQL) {
       override_by_user_id
     from attendance_records
   `;
-  } catch (e) {
+  
+});
+} catch (e) {
     // Verification columns may not exist yet on a fresh DB until
     // ensureAttendanceVerificationTables() runs; all in-repo readers use
     // attendance_records directly so a missing compat view is non-fatal.
@@ -312,11 +324,14 @@ async function ensureHrTablesRun(sql: SqlClient = SQL) {
   // payout when a period is run twice. Non-fatal if legacy duplicates exist —
   // the application-level check in createPayrollRun is the primary guard.
   try {
+await tryBlock(async () => {
     await sql`
       create unique index if not exists idx_admin_payroll_runs_tenant_period_active
       on admin_payroll_runs(tenant_slug, period) where status <> 'cancelled'
     `;
-  } catch (e) {
+  
+});
+} catch (e) {
     console.error("payroll active-period index skipped:", (e as any)?.message);
   }
 
@@ -1683,6 +1698,7 @@ export async function insertLeave(row: {
 
   // Notify the reporting manager (if one is set) plus tenant admins.
   try {
+await tryBlock(async () => {
     const [emp] = (await sql`select reporting_manager_id from admin_employees
       where id = ${row.employeeId} and tenant_slug = ${row.tenantSlug} limit 1`) as any[];
     const { emitEvent } = await import("@/lib/notify");
@@ -1705,7 +1721,9 @@ export async function insertLeave(row: {
         reason: row.reason,
       },
     });
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("Failed to emit leave.requested:", err);
   }
 
@@ -2497,6 +2515,7 @@ export async function createPayrollRun(params: {
   let employerContribs: { name: string; type: string; amount: number }[] = [];
   const PERIODS_PER_YEAR = 12;
   try {
+await tryBlock(async () => {
     const [profile] = await sql`
       select tax_bands, pension_employee_rate, other_deductions,
              paye_annualize, paye_relief, employer_contributions
@@ -2510,7 +2529,9 @@ export async function createPayrollRun(params: {
       payeRelief = profile.paye_relief ?? null;
       if (Array.isArray(profile.employer_contributions)) employerContribs = profile.employer_contributions;
     }
-  } catch {
+  
+});
+} catch {
     // profile table may not exist yet — fall back to run config
   }
 

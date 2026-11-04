@@ -1,4 +1,4 @@
-import { sql as SQL } from "../sql-client";
+import { sql as SQL, tryBlock } from "../sql-client";
 import { randomUUID } from "node:crypto";
 
 export interface PosConfig {
@@ -26,11 +26,14 @@ export async function getPosConfig(tenantSlug: string): Promise<PosConfig> {
   const sql = SQL;
   let raw: any = {};
   try {
+await tryBlock(async () => {
     const rows = (await sql`
       select settings -> 'pos' as pos from tenants where slug = ${tenantSlug}
     `) as any[];
     raw = rows[0]?.pos ?? {};
-  } catch {
+  
+});
+} catch {
     raw = {};
   }
   const cfg = { ...DEFAULTS, ...raw, loyalty: { ...DEFAULTS.loyalty, ...(raw?.loyalty ?? {}) } };
@@ -39,6 +42,7 @@ export async function getPosConfig(tenantSlug: string): Promise<PosConfig> {
   // from the tax configuration drives the till so cashiers can't sell VAT-free.
   if (!(cfg.vatRate > 0)) {
     try {
+await tryBlock(async () => {
       const rates = (await sql`
         select rate from tax_rates
         where tenant_slug = ${tenantSlug} and tax_type = 'vat' and is_active
@@ -54,7 +58,9 @@ export async function getPosConfig(tenantSlug: string): Promise<PosConfig> {
         `) as any[];
         if (anyVat.length) cfg.vatRate = Number(anyVat[0].rate);
       }
-    } catch {
+    
+});
+} catch {
       /* tax_rates may not exist yet */
     }
   }
@@ -90,13 +96,16 @@ export async function logPosAudit(
 ) {
   const sql = SQL;
   try {
+await tryBlock(async () => {
     await sql`
       insert into pos_audit_log (id, tenant_slug, actor, action, entity_type, entity_id, detail, created_at)
       values (${`pa_${randomUUID().slice(0, 12)}`}, ${tenantSlug}, ${entry.actor ?? null}, ${entry.action},
               ${entry.entityType ?? null}, ${entry.entityId ?? null},
               ${entry.detail ? JSON.stringify(entry.detail) : null}, now())
     `;
-  } catch {
+  
+});
+} catch {
     /* audit failures must not break the till */
   }
 }

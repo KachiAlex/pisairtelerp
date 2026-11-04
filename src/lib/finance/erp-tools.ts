@@ -193,13 +193,13 @@ export async function unreconcileCustomerPayment(input: {
        where id = $2 and tenant_slug = $3`,
       [newBalance, app.invoice_id, input.tenantSlug],
     );
-    await db.query(
+    await tryStatement(() => (db.query(
       `update finance_payments
        set linked_invoices = array_remove(coalesce(linked_invoices, '{}'::text[]), $1::text),
            updated_at = now()
        where id = $2 and tenant_slug = $3`,
       [app.invoice_id, input.paymentId, input.tenantSlug],
-    ).catch(() => undefined);
+    ))).catch(() => undefined);
   }
   await db.query(
     `delete from payment_applications where ${where}`, params,
@@ -222,13 +222,13 @@ export async function unreconcileVendorPayment(input: {
   if (!(apps as any[]).length) throw new Error("No allocations found for this payment");
 
   for (const app of apps as any[]) {
-    await db.query(
+    await tryStatement(() => (db.query(
       `update bills set balance_due = coalesce(balance_due, 0) + $1,
          status = case when balance_due + $1 >= total then 'approved' else 'partially_paid' end,
          updated_at = now()
        where id = $2 and tenant_slug = $3`,
       [app.applied_amount, app.bill_id, input.tenantSlug],
-    ).catch(() => undefined);
+    ))).catch(() => undefined);
     await db.query(
       `update vendor_payments set unapplied_amount = unapplied_amount + $1, updated_at = now()
        where id = $2 and tenant_slug = $3`,

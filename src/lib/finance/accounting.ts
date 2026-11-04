@@ -188,8 +188,11 @@ async function ensureAccountingTablesRun(sql = SQL) {
     `;
 
     try {
+await tryBlock(async () => {
       await sql`alter table if exists chart_of_accounts alter column tenant_id drop not null`;
-    } catch (e: any) {
+    
+});
+} catch (e: any) {
       console.warn("chart_of_accounts tenant_id relax skipped:", e?.message || e);
     }
     await sql`alter table if exists chart_of_accounts add column if not exists id uuid default gen_random_uuid()`;

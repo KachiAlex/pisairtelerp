@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { tryBlock } from "@/lib/sql-client";
 
 // ─── In-memory cache (fast path for warm instances) ───
 const rateLimitStore = new Map<string, { count: number; resetTime: number }>();
@@ -9,6 +10,7 @@ let rateLimitTableEnsured = false;
 async function ensureRateLimitTable(): Promise<void> {
   if (rateLimitTableEnsured) return;
   try {
+await tryBlock(async () => {
     const { sql } = await import('@/lib/sql-client');
     await sql`
       create table if not exists api_rate_limits (
@@ -19,7 +21,9 @@ async function ensureRateLimitTable(): Promise<void> {
       )
     `;
     rateLimitTableEnsured = true;
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error('[rate-limit] Failed to ensure api_rate_limits table:', err);
   }
 }

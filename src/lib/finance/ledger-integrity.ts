@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { db, sql as SQL } from "@/lib/sql-client";
+import { db, sql as SQL, tryBlock } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { postGLEntry, GLLineInput, ensureGLTables } from "./gl";
 import { GL_ACCOUNTS } from "./gl";
@@ -258,11 +258,14 @@ export async function mergeAccounts(input: {
   ];
   for (const { table, col } of subledgerTargets) {
     try {
+await tryBlock(async () => {
       stats[`${table}.${col}`] = (await db.query(
         `update ${table} set ${col} = $3 where tenant_slug = $1 and ${col} = $2`,
         [t, input.fromCode, input.toCode],
       )).rowCount ?? 0;
-    } catch { /* table/column may not exist — skip */ }
+    
+});
+} catch { /* table/column may not exist — skip */ }
   }
 
   // Retire the source account (tenant-scoped row if present; shared rows get

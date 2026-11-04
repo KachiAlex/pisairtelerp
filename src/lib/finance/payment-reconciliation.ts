@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { db } from "../sql-client";
+import { db, tryStatement } from "../sql-client";
 import { applyPaymentToBill } from "./vendor-payments";
 
 export type PartyType = "customer" | "supplier";
@@ -171,7 +171,7 @@ export async function applyCustomerPaymentToInvoice(input: {
   }
 
   // Keep linked_invoices in sync for downstream consumers
-  await db.query(
+  await tryStatement(() => (db.query(
     `update finance_payments
      set linked_invoices = array(
            select distinct unnest(coalesce(linked_invoices, '{}'::text[]) || $1::text)
@@ -179,7 +179,7 @@ export async function applyCustomerPaymentToInvoice(input: {
          updated_at = now()
      where id = $2 and tenant_slug = $3`,
     [invoiceId, paymentId, tenantSlug],
-  ).catch(() => undefined);
+  ))).catch(() => undefined);
 
   return { invoiceId, balanceDue: newBalance, status: newStatus };
 }

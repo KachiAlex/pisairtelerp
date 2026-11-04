@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql as SQL } from "../sql-client";
+import { sql as SQL, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { getPosConfig, logPosAudit } from "./config";
 
@@ -364,6 +364,7 @@ export async function closeShift(
 
   if (flagged) {
     try {
+await tryBlock(async () => {
       const [reg] = (await sql`select code from pos_registers where id = ${rows[0].register_id} and tenant_slug = ${tenantSlug}`) as any[];
       const { emitEvent } = await import("@/lib/notify");
       void emitEvent({
@@ -382,7 +383,9 @@ export async function closeShift(
           closedBy: input.closedBy,
         },
       });
-    } catch (err) {
+    
+});
+} catch (err) {
       console.error("Failed to emit pos.shift_flagged:", err);
     }
   }

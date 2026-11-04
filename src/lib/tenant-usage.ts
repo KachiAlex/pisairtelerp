@@ -7,7 +7,7 @@
  * record counts, and AI-agent usage for the billing/usage dashboard.
  */
 
-import { sql as SQL, db } from "./sql-client";
+import { sql as SQL, db, tryBlock } from "./sql-client";
 import { ensureOnce } from "./ensure-once";
 import { getUsageStats, checkQuota, type UsageStats, type QuotaStatus } from "./ai/usage-log";
 
@@ -31,6 +31,7 @@ export function ensureUsageCountersTable() {
   return ensureOnce("tenant-usage:ensureUsageCountersTable", async () => {
     if (countersEnsured) return;
     try {
+await tryBlock(async () => {
       await SQL`
         create table if not exists tenant_usage_daily (
           tenant_slug text not null,
@@ -42,7 +43,9 @@ export function ensureUsageCountersTable() {
       `;
       await SQL`create index if not exists tenant_usage_daily_date_idx on tenant_usage_daily(usage_date)`;
       countersEnsured = true;
-    } catch (err) {
+    
+});
+} catch (err) {
       console.error("[tenant-usage] Failed to ensure tenant_usage_daily:", err);
     }
   });
@@ -57,6 +60,7 @@ export async function recordUsageMetric(
   amount = 1
 ): Promise<void> {
   try {
+await tryBlock(async () => {
     await ensureUsageCountersTable();
     await SQL`
       insert into tenant_usage_daily (tenant_slug, usage_date, metric, value)
@@ -64,7 +68,9 @@ export async function recordUsageMetric(
       on conflict (tenant_slug, usage_date, metric)
       do update set value = tenant_usage_daily.value + excluded.value
     `;
-  } catch {
+  
+});
+} catch {
     // Metering must never break the request it measures.
   }
 }
@@ -122,23 +128,30 @@ export async function getTenantUsageSummary(tenantSlug: string): Promise<TenantU
   let seatsUsed = 0;
   let seatsLimit: number | null = null;
   try {
+await tryBlock(async () => {
     const adminRows = (await SQL`select count(*)::int as cnt from tenant_admins where tenant_slug = ${tenantSlug}`) as any[];
     const empRows = (await SQL`select count(*)::int as cnt from admin_employees where tenant_slug = ${tenantSlug}`) as any[];
     seatsUsed = (adminRows?.[0]?.cnt ?? 0) + (empRows?.[0]?.cnt ?? 0);
-  } catch {}
+  
+});
+} catch {}
   try {
+await tryBlock(async () => {
     const subRows = (await SQL`
       select seats from finance_subscriptions
       where tenant_slug = ${tenantSlug} and status in ('active', 'trial')
       order by updated_at desc limit 1
     `) as any[];
     seatsLimit = subRows?.[0]?.seats ?? null;
-  } catch {}
+  
+});
+} catch {}
 
   // API-call counters
   let last24h = 0, last7d = 0, last30d = 0;
   const byModule: Record<string, number> = {};
   try {
+await tryBlock(async () => {
     const totalRows = (await SQL`
       select
         coalesce(sum(value) filter (where usage_date >= current_date - 1), 0)::bigint as d1,
@@ -163,7 +176,9 @@ export async function getTenantUsageSummary(tenantSlug: string): Promise<TenantU
     for (const row of moduleRows ?? []) {
       byModule[String(row.metric).slice("api_call:".length)] = Number(row.cnt);
     }
-  } catch {}
+  
+});
+} catch {}
 
   // Per-module record counts — a missing table must not fail the summary
   const records: Record<string, number> = {};

@@ -5,7 +5,7 @@
  * records a row: what ran, params, outcome, who ran it, how long it took.
  */
 
-import { sql as SQL } from "../sql-client";
+import { sql as SQL, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 export function ensureProcessLogTables() {
@@ -88,6 +88,7 @@ export async function recordRun(
   },
 ) {
   try {
+await tryBlock(async () => {
     await ensureProcessLogTables();
     await SQL`
       insert into process_run_logs
@@ -97,7 +98,9 @@ export async function recordRun(
               ${input.itemCount ?? null}, ${input.status}, ${input.error ?? null},
               ${input.durationMs ?? null}, ${input.userId ?? null})
     `;
-  } catch { /* audit must never break the process */ }
+  
+});
+} catch { /* audit must never break the process */ }
 }
 
 export async function listProcessRuns(input: {

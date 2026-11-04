@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { sql as SQL, db } from "../sql-client";
+import { sql as SQL, db, tryBlock } from "../sql-client";
 
 /**
  * Stock valuation — FIFO layers. Opt-in per tenant via
@@ -36,12 +36,15 @@ export async function getValuationMethod(tenantSlug: string): Promise<"fifo" | "
   if (hit && Date.now() - hit.at < 60_000) return hit.method as any;
   let method = "moving_average";
   try {
+await tryBlock(async () => {
     const { rows } = await db.query<any>(
       `select settings->'inventory'->>'valuationMethod' as m from tenants where slug = $1`,
       [tenantSlug]
     );
     if (rows[0]?.m === "fifo") method = "fifo";
-  } catch { /* settings shape varies */ }
+  
+});
+} catch { /* settings shape varies */ }
   methodCache.set(tenantSlug, { method, at: Date.now() });
   return method as any;
 }

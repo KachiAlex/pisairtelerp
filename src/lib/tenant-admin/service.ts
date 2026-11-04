@@ -3,7 +3,7 @@
  * Comprehensive business logic for all tenant-admin features
  */
 
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import { randomUUID, createHash } from "crypto";
 import type {
   Department,
@@ -919,8 +919,11 @@ export class APIKeyService {
     if (!row || row.revoked_at) return null;
     if (row.expires_at && new Date(row.expires_at).getTime() < Date.now()) return null;
     try {
+await tryBlock(async () => {
       await this.sql`update admin_api_keys set last_used_at = now() where id = ${row.id}`;
-    } catch {
+    
+});
+} catch {
       // last_used_at stamping must not fail authentication
     }
     return { id: row.id, permissions: row.permissions || [] };

@@ -4,7 +4,7 @@
  * The finance_events table acts as the central event bus for reporting.
  */
 
-import { sql } from "@/lib/sql-client";
+import { sql, tryBlock } from "@/lib/sql-client";
 
 export type FinanceEventType =
   | "invoice_issued"
@@ -89,6 +89,7 @@ export async function writeFinanceEvent(input: FinanceEventInput): Promise<void>
  */
 export async function refreshFinanceSummary(tenantSlug: string): Promise<void> {
   try {
+await tryBlock(async () => {
     // Revenue this month
     const revenueThisMonth = await sql<{ sum: number }>`
       SELECT COALESCE(SUM(amount), 0) as sum
@@ -146,7 +147,9 @@ export async function refreshFinanceSummary(tenantSlug: string): Promise<void> {
         total_receivables = EXCLUDED.total_receivables,
         updated_at = NOW()
     `;
-  } catch (err) {
+  
+});
+} catch (err) {
     console.error("[FinanceSummary] Failed to refresh summary:", err);
   }
 }

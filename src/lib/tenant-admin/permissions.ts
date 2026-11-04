@@ -1,4 +1,4 @@
-import { sql } from "@/lib/sql-client";
+import { sql, tryBlock } from "@/lib/sql-client";
 import { setupTenantAdminSchema } from "./schema";
 import { cached, invalidatePrefix } from "@/lib/cache";
 
@@ -157,6 +157,7 @@ async function _getTenantUserPermissions(
 ): Promise<TenantUserPermissions> {
   let keys: string[] = [];
   try {
+await tryBlock(async () => {
     await ensurePermissionsTables();
     const rows = await sql`
       SELECT DISTINCT unnest(r.permissions) as key
@@ -166,7 +167,9 @@ async function _getTenantUserPermissions(
     `;
     keys = (Array.isArray(rows) ? (rows as any[]).map((r) => r.key) : [])
       .filter((k): k is string => typeof k === "string" && k.length > 0);
-  } catch (error) {
+  
+});
+} catch (error) {
     console.error("Permission lookup failed for", tenantSlug, userId, error);
   }
 

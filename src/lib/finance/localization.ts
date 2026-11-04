@@ -13,7 +13,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { db, sql as SQL } from "../sql-client";
+import { db, sql as SQL, tryStatement } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { ensureTaxTables, recordTaxTransaction } from "./tax-management";
 import { seedChartOfAccounts } from "../tenant/onboarding";
@@ -412,12 +412,12 @@ export async function generateWhtSchedule(
   const billIds = [...vendorMap.keys()].filter((k) => k !== "unknown");
   const vendorNames = new Map<string, string>();
   if (billIds.length) {
-    const { rows: names } = await db.query<{ bill_id: string; vendor: string | null }>(
+    const { rows: names } = await tryStatement(() => (db.query<{ bill_id: string; vendor: string | null }>(
       `select b.id as bill_id, coalesce(v.name, b.vendor_id::text) as vendor
        from bills b left join vendors v on v.id::text = b.vendor_id::text and v.tenant_slug = b.tenant_slug
        where b.tenant_slug = $1 and b.id = any($2::uuid[])`,
       [tenantSlug, billIds]
-    ).catch(() => ({ rows: [] as { bill_id: string; vendor: string | null }[] }));
+    ))).catch(() => ({ rows: [] as { bill_id: string; vendor: string | null }[] }));
     for (const n of names) if (n.vendor) vendorNames.set(n.bill_id, n.vendor);
   }
 

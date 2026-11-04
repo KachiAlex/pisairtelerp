@@ -1,4 +1,4 @@
-import { sql as SQL } from "@/lib/sql-client";
+import { sql as SQL, tryStatement } from "@/lib/sql-client";
 import { getPosSale } from "./sales";
 
 // ---------------------------------------------------------------------------
@@ -119,10 +119,10 @@ export async function sendEReceipt(input: {
     html,
   });
   if (result.success) {
-    await SQL`
+    await tryStatement(() => (SQL`
       update pos_sales set ereceipt_sent_at = now(), ereceipt_to = ${email}
       where id = ${sale.id} and tenant_slug = ${input.tenantSlug}
-    `.catch(() => {});
+    `)).catch(() => {});
   }
   return result;
 }

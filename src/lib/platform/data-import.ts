@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db } from "@/lib/sql-client";
+import { db, tryBlock } from "@/lib/sql-client";
 
 // Generic CSV data-import tool: upload → map → validate → insert → error report.
 
@@ -149,13 +149,16 @@ export async function runImport(input: {
     const cols = Object.keys(rec);
     const vals = cols.map((c) => rec[c] === "" ? null : rec[c]);
     try {
+await tryBlock(async () => {
       await db.query(
         `insert into ${spec.table} (id, tenant_slug, ${cols.join(", ")})
          values ($1, $2, ${cols.map((_, j) => `$${j + 3}`).join(", ")})`,
         [randomUUID(), input.tenantSlug, ...vals]
       );
       imported++;
-    } catch (err) {
+    
+});
+} catch (err) {
       errors.push({ row: i + 1, message: err instanceof Error ? err.message : String(err) });
     }
   }

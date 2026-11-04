@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import type {
   CrmLeadStage,
   CrmLeadSource,
@@ -723,6 +723,7 @@ export async function insertLead(row: {
   let leadSourceId: string | null = null;
   if (row.source) {
     try {
+await tryBlock(async () => {
       const src = (await db.query(
         `select id from revops_lead_sources
          where tenant_slug = $1 and (lower(name) = lower($2) or channel = $2)
@@ -730,7 +731,9 @@ export async function insertLead(row: {
         [row.tenantSlug, String(row.source)]
       )).rows;
       leadSourceId = src[0]?.id ?? null;
-    } catch {
+    
+});
+} catch {
       // revops tables may not exist yet — the source text still stands alone
     }
   }

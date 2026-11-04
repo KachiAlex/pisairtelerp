@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db, sql as SQL } from "@/lib/sql-client";
+import { db, sql as SQL, tryStatement } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { sendEmail } from "@/lib/email";
 
@@ -168,9 +168,9 @@ export async function convertProspect(tenantSlug: string, prospectId: string) {
   if (!prospect) throw new Error("Prospect not found");
   if (prospect.lead_id) return { leadId: prospect.lead_id, alreadyConverted: true };
 
-  const branch = (await db.query(
+  const branch = (await tryStatement(() => (db.query(
     `SELECT id FROM tenant_branches WHERE tenant_slug = $1 AND status = 'active' ORDER BY created_at LIMIT 1`,
-    [tenantSlug]).catch(() => ({ rows: [] }))).rows?.[0];
+    [tenantSlug]))).catch(() => ({ rows: [] }))).rows?.[0];
   const { insertLead } = await import("./db");
   const lead = await insertLead({
     tenantSlug,

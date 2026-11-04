@@ -1,4 +1,4 @@
-import { sql as SQL, db } from "../sql-client";
+import { sql as SQL, db, tryBlock } from "../sql-client";
 import { createJournalEntry } from "../finance/accounting";
 import { GL_ACCOUNTS } from "../finance/gl";
 import { ensureOnce } from "@/lib/ensure-once";
@@ -195,6 +195,7 @@ export async function recordStockMovement(
   // per product so repeat sales don't spam.
   if (negativeTypes.includes(movement.movementType) || movement.movementType === "adjustment") {
     try {
+await tryBlock(async () => {
       const [prod] = (await sql`
         select sku, name, current_stock, min_stock
         from inventory_products
@@ -217,7 +218,9 @@ export async function recordStockMovement(
           },
         });
       }
-    } catch (err) {
+    
+});
+} catch (err) {
       console.error("Failed to emit stock.low:", err);
     }
   }

@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db, sql as SQL } from "@/lib/sql-client";
+import { db, sql as SQL, tryStatement } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { postGLEntry, GL_ACCOUNTS } from "@/lib/finance/gl";
 
@@ -163,7 +163,7 @@ export async function upsertLeaveAllocation(input: {
      input.notes ?? null, input.createdBy ?? null])).rows[0];
 
   // Sync the balance row's entitlement so downstream checks see the allocation
-  await db.query(
+  await tryStatement(() => (db.query(
     `INSERT INTO admin_leave_balances (id, tenant_slug, employee_id, leave_type, year, entitled, carried_over, entitlement_set)
      VALUES ($1,$2,$3,$4,$5,$6,$7,true)
      ON CONFLICT (tenant_slug, employee_id, leave_type, year) DO UPDATE SET
@@ -171,7 +171,7 @@ export async function upsertLeaveAllocation(input: {
        carried_over = excluded.carried_over_days,
        entitlement_set = true`,
     [randomUUID(), input.tenantSlug, input.employeeId, input.leaveType, input.year,
-     input.allocatedDays + (input.carriedOverDays ?? 0), input.carriedOverDays ?? 0])
+     input.allocatedDays + (input.carriedOverDays ?? 0), input.carriedOverDays ?? 0])))
     .catch(async () => {
       // balance upsert shape differs — patch with update
       await db.query(
@@ -232,12 +232,12 @@ export async function runLeaveAccrual(tenantSlug: string, period?: string) {
         `INSERT INTO hr_leave_accrual_log (tenant_slug, employee_id, leave_type, period, days_accrued)
          VALUES ($1,$2,$3,$4,$5)`,
         [tenantSlug, emp.id, policy.leave_type, targetPeriod, daysPerMonth]);
-      await db.query(
+      await tryStatement(() => (db.query(
         `INSERT INTO admin_leave_balances (id, tenant_slug, employee_id, employee_name, leave_type, year, entitled)
          VALUES ($1,$2,$3,$4,$5,$6,$7)
          ON CONFLICT (tenant_slug, employee_id, leave_type, year)
          DO UPDATE SET entitled = admin_leave_balances.entitled + $7, updated_at = now()`,
-        [randomUUID(), tenantSlug, emp.id, emp.name ?? null, policy.leave_type, year, daysPerMonth])
+        [randomUUID(), tenantSlug, emp.id, emp.name ?? null, policy.leave_type, year, daysPerMonth])))
         .catch(() => {});
       accrued++;
     }
