@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifySession } from "./session";
 import { validateTenantAccess, type SessionUser } from "./auth-helpers";
-import { db, sql as SQL } from "./sql-client";
+import { db, sql as SQL, tryBlock } from "./sql-client";
 import { getTenantUserPermissions, getTenantUserPermissionKeys, hasDocAccess, type DocAction } from "./tenant-admin/permissions";
 import { meterApiCall, usageModuleFromPath } from "./tenant-usage";
 import { cached } from "./cache";
@@ -255,7 +255,7 @@ export const SUSPENDED_STATUSES = new Set(["suspended", "cancelled", "terminated
  */
 export async function isTenantSuspended(tenantSlug: string): Promise<boolean> {
   try {
-    const rows = (await SQL`select status from tenants where slug = ${tenantSlug} limit 1`) as any[];
+    const rows = (await tryBlock(() => SQL`select status from tenants where slug = ${tenantSlug} limit 1`)) as any[];
     // No tenants row → the tenant was deleted; fail closed so orphaned
     // sessions and orphaned data cannot be used.
     if (!rows[0]) return true;
@@ -386,10 +386,10 @@ export async function recordBelongsToTenant(
   tenantSlug: string
 ): Promise<boolean> {
   try {
-    const res = await db.query(
+    const res = await tryBlock(() => db.query(
       `select tenant_slug from ${table} where ${idColumn} = $1 limit 1`,
       [id]
-    );
+    ));
     return res.rows[0]?.tenant_slug === tenantSlug;
   } catch {
     return false;

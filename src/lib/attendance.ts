@@ -1,4 +1,4 @@
-import { db } from "@/lib/sql-client";
+import { db, tryBlock } from "@/lib/sql-client";
 import AttendanceConfidenceCalculator from "@/lib/attendance-calculator";
 import { AttendancePolicy } from "@/lib/attendance-types";
 import { ensureAttendanceVerificationTables } from "@/lib/attendance-verification";
@@ -37,7 +37,7 @@ async function getPolicyForTenant(tenantId?: string): Promise<AttendancePolicy> 
   }
 
   try {
-    const res = await db.query("SELECT * FROM attendance_policies WHERE tenant_id = $1 LIMIT 1", [tenantId]);
+    const res = await tryBlock(() => db.query("SELECT * FROM attendance_policies WHERE tenant_id = $1 LIMIT 1", [tenantId]));
     if (res.rowCount && res.rowCount > 0) return mapRowKeys(res.rows[0]) as AttendancePolicy;
   } catch (err) {
     console.warn("Could not load attendance policy:", err instanceof Error ? err.message : err);
