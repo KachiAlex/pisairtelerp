@@ -1,6 +1,6 @@
 import { randomUUID } from "crypto";
 
-import { db } from "@/lib/sql-client";
+import { db, tryBlock } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 // ---------------------------------------------------------------------------
@@ -294,15 +294,19 @@ export async function getDefaultBranchId(
   q: QueryLike = defaultQuery
 ): Promise<string | null> {
   try {
-    const rows = await q(
-      `select default_branch_id from tenants where slug = $1 limit 1`,
-      [tenantSlug]
-    );
-    const configured = rows[0]?.default_branch_id;
-    if (configured) {
-      const valid = await resolveBranchIds(tenantSlug, [configured], q);
-      if (valid.get(0)) return valid.get(0)!;
-    }
+    const found = await tryBlock(async () => {
+      const rows = await q(
+        `select default_branch_id from tenants where slug = $1 limit 1`,
+        [tenantSlug]
+      );
+      const configured = rows[0]?.default_branch_id;
+      if (configured) {
+        const valid = await resolveBranchIds(tenantSlug, [configured], q);
+        if (valid.get(0)) return valid.get(0)!;
+      }
+      return null;
+    });
+    if (found) return found;
   } catch {
     // tenants table/column shape drift — fall through to sole-branch default
   }
