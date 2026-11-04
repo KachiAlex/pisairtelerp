@@ -97,15 +97,17 @@ export async function getTenantUserPermissionKeys(
   const cacheKey = `permkeys:${tenantSlug}:${userId}`;
   return cached(cacheKey, 30_000, async () => {
     try {
-      await ensurePermissionsTables();
-      const rows = await sql`
-        SELECT DISTINCT unnest(r.permissions) as key
-        FROM admin_user_roles ur
-        JOIN admin_roles r ON r.id = ur.role_id
-        WHERE ur.tenant_slug = ${tenantSlug} AND ur.user_id = ${userId} AND r.permissions IS NOT NULL
-      `;
-      return (Array.isArray(rows) ? (rows as any[]).map((r) => r.key) : [])
-        .filter((k): k is string => typeof k === "string" && k.length > 0);
+      return await tryBlock(async () => {
+        await ensurePermissionsTables();
+        const rows = await sql`
+          SELECT DISTINCT unnest(r.permissions) as key
+          FROM admin_user_roles ur
+          JOIN admin_roles r ON r.id = ur.role_id
+          WHERE ur.tenant_slug = ${tenantSlug} AND ur.user_id = ${userId} AND r.permissions IS NOT NULL
+        `;
+        return (Array.isArray(rows) ? (rows as any[]).map((r) => r.key) : [])
+          .filter((k): k is string => typeof k === "string" && k.length > 0);
+      });
     } catch (error) {
       console.error("Permission-key lookup failed for", tenantSlug, userId, error);
       return [];
