@@ -1074,7 +1074,7 @@ async function applyApprovalOutcome(
   try {
     // All deferred effects for an entity apply inside one transaction —
     // a partial failure rolls back rather than leaving half-posted state.
-    await withTransaction(async () => {
+    await tryBlock(() => withTransaction(async () => {
     switch (entityType) {
       case "expense":
         await applyExpenseOutcome(tenantSlug, entityId, outcome, ctx);
@@ -1141,7 +1141,7 @@ async function applyApprovalOutcome(
         }
         break;
     }
-    });
+    }));
   } catch (err) {
     console.error(`applyApprovalOutcome ${entityType} ${entityId}:`, err);
   }
