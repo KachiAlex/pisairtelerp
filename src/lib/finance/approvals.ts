@@ -354,21 +354,23 @@ export function buildThresholdEscalationChain(
 async function resolveDeptApprovers(tenantSlug: string, departmentId?: string | null): Promise<string[]> {
   if (!departmentId) return [];
   try {
-    const deptRows = await db.query<any>(
-      `select manager_id from admin_departments where id = $1 and tenant_slug = $2 limit 1`,
-      [departmentId, tenantSlug]
-    );
-    const managerId = deptRows.rows[0]?.manager_id;
-    if (managerId) return [String(managerId)];
+    return await tryBlock(async () => {
+      const deptRows = await db.query<any>(
+        `select manager_id from admin_departments where id = $1 and tenant_slug = $2 limit 1`,
+        [departmentId, tenantSlug]
+      );
+      const managerId = deptRows.rows[0]?.manager_id;
+      if (managerId) return [String(managerId)];
 
-    const hods = await db.query<any>(
-      `select id from admin_employees
-       where tenant_slug = $1 and department_id = $2
-         and lower(coalesce(role,'')) in ('hod','head_of_department','admin')
-       order by id`,
-      [tenantSlug, departmentId]
-    );
-    return hods.rows.map((r) => String(r.id));
+      const hods = await db.query<any>(
+        `select id from admin_employees
+         where tenant_slug = $1 and department_id = $2
+           and lower(coalesce(role,'')) in ('hod','head_of_department','admin')
+         order by id`,
+        [tenantSlug, departmentId]
+      );
+      return hods.rows.map((r) => String(r.id));
+    });
   } catch (err) {
     console.error("resolveDeptApprovers failed:", err);
     return [];
@@ -393,11 +395,13 @@ export function officerSlug(title: string): string {
 
 async function tenantOfficers(tenantSlug: string): Promise<TenantOfficer[]> {
   try {
-    const rows = await db.query<any>(
-      `select settings from tenants where slug = $1`, [tenantSlug]
-    );
-    const officers = (rows.rows[0]?.settings as any)?.approvals?.officers;
-    return Array.isArray(officers) ? officers : [];
+    return await tryBlock(async () => {
+      const rows = await db.query<any>(
+        `select settings from tenants where slug = $1`, [tenantSlug]
+      );
+      const officers = (rows.rows[0]?.settings as any)?.approvals?.officers;
+      return Array.isArray(officers) ? officers : [];
+    });
   } catch {
     return [];
   }
