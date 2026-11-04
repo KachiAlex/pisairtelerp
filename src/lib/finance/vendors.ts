@@ -4,7 +4,7 @@
  */
 
 import { randomUUID } from "crypto";
-import { db, sql as SQL, SqlClient, tryStatement } from "../sql-client";
+import { db, sql as SQL, SqlClient, tryBlock, tryStatement } from "../sql-client";
 
 export interface VendorRecord {
   id: string;
@@ -319,6 +319,7 @@ export async function deleteVendor(id: string, tenantSlug?: string): Promise<boo
 
 async function ensureVendorTables(sql: SqlClient) {
   try {
+    await tryBlock(async () => {
     const createTableSql = `
       create table if not exists vendors (
         id text primary key,
@@ -425,6 +426,7 @@ async function ensureVendorTables(sql: SqlClient) {
         throw e;
       }
     }
+    });
   } catch (err) {
     console.error('ensureVendorTables failed:', err);
   }
