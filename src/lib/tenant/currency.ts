@@ -1,15 +1,17 @@
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 
 export async function getTenantCurrency(tenantSlug: string, sql: SqlClient = SQL): Promise<string> {
   try {
-    const rows = await sql`
-      select settings->>'currency' as currency
-      from tenants
-      where slug = ${tenantSlug}
-      limit 1
-    `;
-    const arr = rows as any[];
-    return arr[0]?.currency || 'USD';
+    return await tryBlock(async () => {
+      const rows = await sql`
+        select settings->>'currency' as currency
+        from tenants
+        where slug = ${tenantSlug}
+        limit 1
+      `;
+      const arr = rows as any[];
+      return arr[0]?.currency || 'USD';
+    });
   } catch {
     return 'USD';
   }
@@ -25,16 +27,18 @@ export async function setTenantCurrency(tenantSlug: string, currency: string, sq
 
 export async function getTenantSettings(tenantSlug: string, sql: SqlClient = SQL): Promise<Array<{ id: string; value: any }>> {
   try {
-    const rows = await sql`
-      select settings
-      from tenants
-      where slug = ${tenantSlug}
-      limit 1
-    `;
-    const arr = rows as any[];
-    const settingsObj = arr[0]?.settings;
-    if (!settingsObj || typeof settingsObj !== 'object') return [];
-    return Object.entries(settingsObj).map(([id, value]) => ({ id, value }));
+    return await tryBlock(async () => {
+      const rows = await sql`
+        select settings
+        from tenants
+        where slug = ${tenantSlug}
+        limit 1
+      `;
+      const arr = rows as any[];
+      const settingsObj = arr[0]?.settings;
+      if (!settingsObj || typeof settingsObj !== 'object') return [];
+      return Object.entries(settingsObj).map(([id, value]) => ({ id, value }));
+    });
   } catch {
     return [];
   }
