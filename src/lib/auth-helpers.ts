@@ -145,27 +145,29 @@ export async function validateTenantAccess(user: SessionUser, requestedTenantSlu
   try {
     const sql = SQL;
 
-    // Check if user is an employee in this tenant
-    const empRows = await sql`
-      SELECT 1 FROM admin_employees
-      WHERE id = ${user.id} AND tenant_slug = ${requestedTenantSlug} AND is_portal_active = true
-      LIMIT 1
-    `;
-    if (Array.isArray(empRows) && empRows.length > 0) return true;
+    return await tryBlock(async () => {
+      // Check if user is an employee in this tenant
+      const empRows = await sql`
+        SELECT 1 FROM admin_employees
+        WHERE id = ${user.id} AND tenant_slug = ${requestedTenantSlug} AND is_portal_active = true
+        LIMIT 1
+      `;
+      if (Array.isArray(empRows) && empRows.length > 0) return true;
 
-    // Check tenant_user_roles first (role assignment table)
-    const roleRows = await sql`
-      SELECT 1 FROM tenant_user_roles WHERE tenant_slug = ${requestedTenantSlug} AND user_id = ${user.id} LIMIT 1
-    `;
-    if (Array.isArray(roleRows) && roleRows.length > 0) return true;
+      // Check tenant_user_roles first (role assignment table)
+      const roleRows = await sql`
+        SELECT 1 FROM tenant_user_roles WHERE tenant_slug = ${requestedTenantSlug} AND user_id = ${user.id} LIMIT 1
+      `;
+      if (Array.isArray(roleRows) && roleRows.length > 0) return true;
 
-    // Check tenant_members table as a fallback
-    const memberRows = await sql`
-      SELECT 1 FROM tenant_members WHERE tenant_slug = ${requestedTenantSlug} AND user_id = ${user.id} LIMIT 1
-    `;
-    if (Array.isArray(memberRows) && memberRows.length > 0) return true;
+      // Check tenant_members table as a fallback
+      const memberRows = await sql`
+        SELECT 1 FROM tenant_members WHERE tenant_slug = ${requestedTenantSlug} AND user_id = ${user.id} LIMIT 1
+      `;
+      if (Array.isArray(memberRows) && memberRows.length > 0) return true;
 
-    return false;
+      return false;
+    });
   } catch (error) {
     console.error("validateTenantAccess DB check failed:", error);
     // On DB failure, be conservative and deny access

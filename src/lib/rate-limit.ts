@@ -85,7 +85,7 @@ export async function checkRateLimitAsync(
     await ensureRateLimitTable();
     const { sql } = await import('@/lib/sql-client');
 
-    const rows = await sql`
+    const rows = await tryBlock(() => sql`
       insert into api_rate_limits (key, count, reset_time, updated_at)
       values (${key}, 1, ${resetTime}, now())
       on conflict (key) do update
@@ -99,7 +99,7 @@ export async function checkRateLimitAsync(
       end,
       updated_at = now()
       returning count, reset_time
-    `;
+    `);
 
     const row = (rows as any[])?.[0];
     if (row) {

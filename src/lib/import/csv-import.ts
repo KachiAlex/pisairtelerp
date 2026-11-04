@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql as SQL } from "../sql-client";
+import { sql as SQL, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 export type ImportEntity = "customers" | "vendors" | "products" | "opening_balances";
@@ -101,6 +101,7 @@ export async function importCsv(
     const row = data[i];
     const rowNo = i + 2; // 1-based, after header
     try {
+      await tryBlock(async () => {
       switch (entity) {
         case "customers": {
           const name = get(map, row, "name", "customer_name", "customer");
@@ -171,6 +172,7 @@ export async function importCsv(
           throw new Error(`Unsupported entity "${entity}"`);
       }
       imported++;
+      });
     } catch (err: any) {
       errors.push({ row: rowNo, error: err.message ?? String(err) });
     }

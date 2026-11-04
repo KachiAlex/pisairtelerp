@@ -1494,23 +1494,25 @@ await tryBlock(async () => {
 
 export async function buildConversationContext(id: string, tenantSlug?: string): Promise<string> {
   try {
-    await ensureConversationTable();
-    const { sql } = await import("@/lib/sql-client");
-    const rows = await sql`
-      select turns from ai_conversations
-      where id = ${id}
-        and (${tenantSlug ?? null}::text is null or tenant_slug = ${tenantSlug ?? null})
-        and updated_at >= now() - make_interval(hours => ${CONVERSATION_TTL_HOURS})
-      limit 1
-    `;
-    const conv = (rows as any[])?.[0];
-    if (!conv?.turns) return "";
-    const turns: ConversationTurn[] = typeof conv.turns === "string" ? JSON.parse(conv.turns) : conv.turns;
-    if (turns.length === 0) return "";
-    const lines = turns.map((t, i) =>
-      `Turn ${i + 1} [${t.capability}]: ${t.payloadSummary} → ${t.resultSummary}`,
-    );
-    return `\n\nPrevious conversation context:\n${lines.join("\n")}\n`;
+    return await tryBlock(async () => {
+      await ensureConversationTable();
+      const { sql } = await import("@/lib/sql-client");
+      const rows = await sql`
+        select turns from ai_conversations
+        where id = ${id}
+          and (${tenantSlug ?? null}::text is null or tenant_slug = ${tenantSlug ?? null})
+          and updated_at >= now() - make_interval(hours => ${CONVERSATION_TTL_HOURS})
+        limit 1
+      `;
+      const conv = (rows as any[])?.[0];
+      if (!conv?.turns) return "";
+      const turns: ConversationTurn[] = typeof conv.turns === "string" ? JSON.parse(conv.turns) : conv.turns;
+      if (turns.length === 0) return "";
+      const lines = turns.map((t, i) =>
+        `Turn ${i + 1} [${t.capability}]: ${t.payloadSummary} → ${t.resultSummary}`,
+      );
+      return `\n\nPrevious conversation context:\n${lines.join("\n")}\n`;
+    });
   } catch {
     return "";
   }
@@ -1518,18 +1520,20 @@ export async function buildConversationContext(id: string, tenantSlug?: string):
 
 export async function getConversationHistory(id: string, tenantSlug?: string): Promise<ConversationTurn[]> {
   try {
-    await ensureConversationTable();
-    const { sql } = await import("@/lib/sql-client");
-    const rows = await sql`
-      select turns from ai_conversations
-      where id = ${id}
-        and (${tenantSlug ?? null}::text is null or tenant_slug = ${tenantSlug ?? null})
-        and updated_at >= now() - make_interval(hours => ${CONVERSATION_TTL_HOURS})
-      limit 1
-    `;
-    const conv = (rows as any[])?.[0];
-    if (!conv?.turns) return [];
-    return typeof conv.turns === "string" ? JSON.parse(conv.turns) : conv.turns;
+    return await tryBlock(async () => {
+      await ensureConversationTable();
+      const { sql } = await import("@/lib/sql-client");
+      const rows = await sql`
+        select turns from ai_conversations
+        where id = ${id}
+          and (${tenantSlug ?? null}::text is null or tenant_slug = ${tenantSlug ?? null})
+          and updated_at >= now() - make_interval(hours => ${CONVERSATION_TTL_HOURS})
+        limit 1
+      `;
+      const conv = (rows as any[])?.[0];
+      if (!conv?.turns) return [];
+      return typeof conv.turns === "string" ? JSON.parse(conv.turns) : conv.turns;
+    });
   } catch {
     return [];
   }

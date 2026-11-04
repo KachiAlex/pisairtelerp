@@ -13,7 +13,7 @@
 // deduped by (tenant, dedupe_key, channel, recipient) so retries/double-emits
 // are idempotent.
 
-import { sql as SQL, afterCommit } from "@/lib/sql-client";
+import { sql as SQL, afterCommit, tryBlock } from "@/lib/sql-client";
 import { sendEmail } from "@/lib/email";
 import { renderNotification } from "@/lib/notify/templates";
 
@@ -483,8 +483,8 @@ async function emitEventNow(input: EmitEventInput): Promise<void> {
     // Tenant-authored template override — {{field}} interpolates the payload.
     let body = rendered;
     try {
-      const [tpl] = (await sql`select subject_template, body_template from notification_templates
-        where tenant_slug = ${input.tenantSlug} and event_type = any(${[input.eventType, normalized]}) limit 1`) as any[];
+      const [tpl] = (await tryBlock(() => sql`select subject_template, body_template from notification_templates
+        where tenant_slug = ${input.tenantSlug} and event_type = any(${[input.eventType, normalized]}) limit 1`)) as any[];
       if (tpl?.body_template) {
         const interp = (s: string) =>
           s.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_, k) => {

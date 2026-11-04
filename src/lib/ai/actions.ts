@@ -217,12 +217,12 @@ export async function executeAction(
 
   try {
     const result = await def.execute(opts.tenantSlug, pending.params, opts.actorId ?? pending.actor_id ?? "ai-agent");
-    const { sql } = await import("@/lib/sql-client");
-    await sql`
+    const { sql, tryBlock } = await import("@/lib/sql-client");
+    await tryBlock(() => sql`
       update ai_pending_actions
       set status = 'executed', result = ${JSON.stringify(result)}::jsonb, executed_at = now()
       where id = ${id}
-    `;
+    `);
     import("@/lib/audit").then(({ logAuditAction }) =>
       logAuditAction("ai_action_executed", pending.action, id, { params: pending.params, result }, opts.tenantSlug, undefined, opts.actorId ?? pending.actor_id ?? undefined),
     ).catch(() => {});

@@ -198,22 +198,24 @@ async function loadPortalPermissionsUncached(
 ): Promise<Record<string, boolean | string>> {
   try {
     const sql = SQL;
-    let rows = await sql`
-      SELECT portal_permissions FROM admin_employees
-      WHERE id = ${user.id} AND tenant_slug = ${tenant} LIMIT 1
-    `;
-    let row = (Array.isArray(rows) ? rows : [])[0] as any;
-    if (!row && user.email) {
-      rows = await sql`
+    return await tryBlock(async () => {
+      let rows = await sql`
         SELECT portal_permissions FROM admin_employees
-        WHERE lower(email) = lower(${user.email}) AND tenant_slug = ${tenant} LIMIT 1
+        WHERE id = ${user.id} AND tenant_slug = ${tenant} LIMIT 1
       `;
-      row = (Array.isArray(rows) ? rows : [])[0] as any;
-    }
-    const pp = row?.portal_permissions;
-    if (!pp) return {};
-    const parsed = typeof pp === "string" ? JSON.parse(pp) : pp;
-    return parsed && typeof parsed === "object" ? parsed : {};
+      let row = (Array.isArray(rows) ? rows : [])[0] as any;
+      if (!row && user.email) {
+        rows = await sql`
+          SELECT portal_permissions FROM admin_employees
+          WHERE lower(email) = lower(${user.email}) AND tenant_slug = ${tenant} LIMIT 1
+        `;
+        row = (Array.isArray(rows) ? rows : [])[0] as any;
+      }
+      const pp = row?.portal_permissions;
+      if (!pp) return {};
+      const parsed = typeof pp === "string" ? JSON.parse(pp) : pp;
+      return parsed && typeof parsed === "object" ? parsed : {};
+    });
   } catch {
     return {};
   }
@@ -319,7 +321,7 @@ export async function requireModuleAccess(
   if (!user.isEmployee && user.email) {
     try {
       const sql = SQL;
-      effectiveRole = await cached(
+      effectiveRole = await tryBlock(() => cached(
         `tenant-role:${tenant}:${String(user.email).toLowerCase()}`,
         60_000,
         async () => {
@@ -331,7 +333,7 @@ export async function requireModuleAccess(
           const row = (Array.isArray(rows) ? rows : [])[0] as any;
           return (row?.role as string) || effectiveRole;
         }
-      );
+      ));
     } catch {
       // lookup failure — keep session role
     }

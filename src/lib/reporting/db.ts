@@ -1,4 +1,4 @@
-import { db, sql as SQL, SqlClient } from "@/lib/sql-client";
+import { db, sql as SQL, SqlClient, tryBlock } from "@/lib/sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 /* using imported SQL */
@@ -158,23 +158,25 @@ export async function listReportsCursor(tenantSlug: string, cursor: string | nul
       params = [tenantSlug, limit];
     }
 
-    const res = await db.query<any>(query, params);
-    const rows = res.rows;
-    const items = rows.map((r: any) => ({
-      id: r.id,
-      tenantSlug: r.tenant_slug,
-      name: r.name,
-      reportType: r.report_type,
-      definition: r.definition,
-      filters: r.filters,
-      schedule: r.schedule,
-      enabled: r.enabled,
-      createdAt: r.created_at?.toISOString?.() ?? r.created_at,
-      updatedAt: r.updated_at?.toISOString?.() ?? r.updated_at,
-    }));
+    return await tryBlock(async () => {
+      const res = await db.query<any>(query, params);
+      const rows = res.rows;
+      const items = rows.map((r: any) => ({
+        id: r.id,
+        tenantSlug: r.tenant_slug,
+        name: r.name,
+        reportType: r.report_type,
+        definition: r.definition,
+        filters: r.filters,
+        schedule: r.schedule,
+        enabled: r.enabled,
+        createdAt: r.created_at?.toISOString?.() ?? r.created_at,
+        updatedAt: r.updated_at?.toISOString?.() ?? r.updated_at,
+      }));
 
-    const nextCursor = rows.length === limit ? encodeCursor(rows[rows.length - 1]) : null;
-    return { items, nextCursor };
+      const nextCursor = rows.length === limit ? encodeCursor(rows[rows.length - 1]) : null;
+      return { items, nextCursor };
+    });
   } catch (e) {
     console.warn('Unable to query reports with cursor:', e);
     return { items: [], nextCursor: null };
