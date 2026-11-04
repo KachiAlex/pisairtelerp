@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { sql as SQL, db } from "../sql-client";
+import { sql as SQL, db, tryBlock } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 import { getPool } from "../db";
 import { insertFinanceInvoice, createPayment } from "../finance/db";
@@ -129,11 +129,13 @@ const TENDER_ACCOUNT: Record<string, string> = {
 
 async function getTenantCurrency(tenantSlug: string): Promise<string> {
   try {
-    const rows = (await SQL`
-      select coalesce(settings->>'baseCurrency', settings->>'currency') as c
-      from tenants where slug = ${tenantSlug}
-    `) as any[];
-    return rows[0]?.c || "NGN";
+    return await tryBlock(async () => {
+      const rows = (await SQL`
+        select coalesce(settings->>'baseCurrency', settings->>'currency') as c
+        from tenants where slug = ${tenantSlug}
+      `) as any[];
+      return rows[0]?.c || "NGN";
+    });
   } catch {
     return "NGN";
   }
