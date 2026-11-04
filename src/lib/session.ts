@@ -6,6 +6,7 @@ export interface SessionPayload {
 	name?: string;
 	tenantSlug?: string;
 	roleId?: string;
+	mcp?: boolean;
 	iat?: number;
 	exp?: number;
 }

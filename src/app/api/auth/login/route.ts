@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     // ── 1. Try tenant admin ──
     const adminRows = await sql`
       SELECT ta.id, ta.email, ta.name, ta.password_hash, ta.role, ta.tenant_id,
-             t.slug as tenant_slug
+             ta.must_change_password, t.slug as tenant_slug
       FROM tenant_admins ta
       JOIN tenants t ON t.id = ta.tenant_id
       WHERE ta.email = ${lowerEmail}
@@ -70,6 +70,7 @@ export async function POST(request: NextRequest) {
         name: admin.name,
         tenantSlug,
         roleId: admin.role || "admin",
+        mcp: !!admin.must_change_password,
         iat: now,
         exp: now + maxAge * 1000,
       };
@@ -79,6 +80,7 @@ export async function POST(request: NextRequest) {
         success: true,
         role: "tenant_admin",
         tenantSlug,
+        mustChangePassword: !!admin.must_change_password,
         user: { id: String(admin.id), email: admin.email, name: admin.name, roleId: admin.role || "admin" },
       });
 

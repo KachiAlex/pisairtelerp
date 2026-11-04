@@ -88,6 +88,7 @@ async function ensureTenantTableRun(sql: SqlClient) {
     where ta.tenant_id = t.id and ta.tenant_slug is null
   `;
   await sql`create index if not exists tenant_admins_tenant_slug_idx on tenant_admins(tenant_slug)`;
+  await sql`alter table tenant_admins add column if not exists must_change_password boolean not null default false`;
 
   // Employee portal password-reset tokens (used by /api/employee/forgot-password
   // and /api/employee/reset-password).

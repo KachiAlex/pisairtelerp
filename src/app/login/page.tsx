@@ -101,7 +101,7 @@ export default function LoginPage() {
       if (data.role === 'employee') {
         window.location.href = redirectTo || ('/employee/dashboard' + (data.tenantSlug ? '?tenantSlug=' + data.tenantSlug : ''));
       } else {
-        window.location.href = redirectTo || ('/tenant-admin' + (data.tenantSlug ? '?tenantSlug=' + data.tenantSlug : ''));
+        window.location.href = data.mustChangePassword ? '/change-password' : (redirectTo || ('/tenant-admin' + (data.tenantSlug ? '?tenantSlug=' + data.tenantSlug : '')));
       }
     } catch (err) {
       setError('Login failed. Please check your credentials and try again.');

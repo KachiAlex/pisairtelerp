@@ -176,6 +176,7 @@ export default function SuperadminPage() {
   const [licenseFormData, setLicenseFormData] = useState({ tenantSlug: '', type: 'starter', seats: 10, expiry: '' });
   const [adminFormData, setAdminFormData] = useState({ tenantSlug: '', email: '', name: '', role: 'admin', password: '' });
   const [adminActionMsg, setAdminActionMsg] = useState<string | null>(null);
+  const [tempPasswordShown, setTempPasswordShown] = useState<string | null>(null);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>([]);
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PricingPlan | null>(null);
@@ -790,6 +791,7 @@ export default function SuperadminPage() {
 
   const handleEditAdmin = (admin: TenantAdmin) => {
     setEditingAdmin(admin);
+    setTempPasswordShown(null);
     setAdminFormData({ tenantSlug: admin.tenant_slug, email: admin.email, name: admin.name, role: admin.role, password: '' });
     setShowAdminModal(true);
   };
@@ -814,6 +816,24 @@ export default function SuperadminPage() {
       }
     } catch (err) {
       setAdminActionMsg('Failed to send reset link — network error.');
+    }
+  };
+
+  // Alternative to the reset link: generate a temporary password shown once to
+  // the operator; the admin is forced to choose a new one on next login.
+  const handleTempPassword = async (admin: TenantAdmin) => {
+    setTempPasswordShown(null);
+    try {
+      const response = await fetch(`/api/superadmin/tenants/${admin.tenant_slug}/admins/${admin.id}/temp-password`, { method: 'POST' });
+      const data = await response.json().catch(() => ({}));
+      if (response.ok && data.temporaryPassword) {
+        setTempPasswordShown(data.temporaryPassword);
+        setAdminActionMsg(`Temporary password generated for ${admin.email} — they must change it on next login.`);
+      } else {
+        setAdminActionMsg(`Failed to generate temporary password: ${data.error || response.statusText}`);
+      }
+    } catch (err) {
+      setAdminActionMsg('Failed to generate temporary password — network error.');
     }
   };
 
@@ -2255,9 +2275,20 @@ export default function SuperadminPage() {
               {editingAdmin ? (
                 <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-3">
                   <p className="text-xs text-slate-600">Passwords are private — you cannot see or set them here. Send the admin a secure link and they will set their own.</p>
-                  <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => handleSendReset(editingAdmin)}>
-                    <Mail className="w-4 h-4 mr-1" /> Send password reset link
-                  </Button>
+                  <div className="flex gap-2 mt-2">
+                    <Button type="button" variant="outline" size="sm" onClick={() => handleSendReset(editingAdmin)}>
+                      <Mail className="w-4 h-4 mr-1" /> Send password reset link
+                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => handleTempPassword(editingAdmin)}>
+                      Generate temporary password
+                    </Button>
+                  </div>
+                  {tempPasswordShown && (
+                    <div className="mt-3 rounded border border-amber-300 bg-amber-50 p-2">
+                      <p className="text-xs text-amber-800">Share this once — it will not be shown again. The admin must set a new password on next login.</p>
+                      <code className="block mt-1 font-mono text-sm text-slate-900 select-all">{tempPasswordShown}</code>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="mb-4 text-xs text-slate-500">A private password setup link will be emailed to the admin — no password is needed here.</p>

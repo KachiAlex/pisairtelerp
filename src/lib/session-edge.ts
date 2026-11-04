@@ -12,6 +12,7 @@ export interface EdgeSessionPayload {
 	name?: string;
 	tenantSlug?: string;
 	roleId?: string;
+	mcp?: boolean;
 	iat?: number;
 	exp?: number;
 }

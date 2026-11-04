@@ -59,6 +59,7 @@ interface ResolvedIdentity {
   roleId?: string;
   isEmployee: boolean;
   isSuperadmin: boolean;
+  mustChangePassword?: boolean;
 }
 
 async function resolveIdentity(request: NextRequest, isProduction: boolean): Promise<ResolvedIdentity | null> {
@@ -78,6 +79,7 @@ async function resolveIdentity(request: NextRequest, isProduction: boolean): Pro
         userId: session.id,
         tenantSlug: session.tenantSlug,
         roleId: session.roleId,
+        mustChangePassword: !!session.mcp,
         isEmployee: false,
         isSuperadmin: session.roleId === 'superadmin',
       };
@@ -224,6 +226,9 @@ export async function middleware(request: NextRequest) {
       }
     } else if (pathname.startsWith('/tenant-admin') && pageIdentity?.isEmployee) {
       return NextResponse.redirect(new URL('/login?error=auth_required', request.url));
+    } else if (pageIdentity?.mustChangePassword && pathname.startsWith('/tenant-admin')) {
+      // Temporary-password protocol: forced change before any portal access.
+      return NextResponse.redirect(new URL('/change-password', request.url));
     } else if (!pageIdentity) {
       return NextResponse.redirect(new URL('/login?error=auth_required', request.url));
     }
