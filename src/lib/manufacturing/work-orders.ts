@@ -637,6 +637,7 @@ async function postWipJournalEntry(
   type: "release" | "complete"
 ): Promise<void> {
   try {
+    await tryBlock(async () => {
     const sql = SQL;
     const [wo] = (await sql`select * from work_orders where id = ${workOrderId} and tenant_slug = ${tenantSlug}`) as any[];
     if (!wo) return;
@@ -706,6 +707,7 @@ async function postWipJournalEntry(
         });
       }
     }
+    });
   } catch (error) {
     console.error("Failed to post WIP journal entry:", error);
   }
