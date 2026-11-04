@@ -2254,7 +2254,7 @@ export default function SuperadminPage() {
               </div>
               {editingAdmin ? (
                 <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-3">
-                  <p className="text-xs text-slate-600">Passwords are private — you can't see or set them here. Send the admin a secure link and they'll set their own.</p>
+                  <p className="text-xs text-slate-600">Passwords are private — you cannot see or set them here. Send the admin a secure link and they will set their own.</p>
                   <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => handleSendReset(editingAdmin)}>
                     <Mail className="w-4 h-4 mr-1" /> Send password reset link
                   </Button>
