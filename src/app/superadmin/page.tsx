@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from "react";
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { Plus, Edit, Trash2, LogOut, X, Eye, CheckSquare, Square, ChevronLeft, ChevronRight, Settings, Tag, Power } from 'lucide-react';
+import { Plus, Edit, Trash2, LogOut, X, Eye, CheckSquare, Square, ChevronLeft, ChevronRight, Settings, Tag, Power, Mail } from 'lucide-react';
 import { WORLD_CURRENCIES } from '@/lib/currencies';
 
 interface LicenseTier {
@@ -175,6 +175,7 @@ export default function SuperadminPage() {
   const [tenantFormData, setTenantFormData] = useState({ name: '', slug: '', seats: 1, licenseType: '' });
   const [licenseFormData, setLicenseFormData] = useState({ tenantSlug: '', type: 'starter', seats: 10, expiry: '' });
   const [adminFormData, setAdminFormData] = useState({ tenantSlug: '', email: '', name: '', role: 'admin', password: '' });
+  const [adminActionMsg, setAdminActionMsg] = useState<string | null>(null);
   const [pricingPlans, setPricingPlans] = useState<PricingPlan[]>([]);
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [editingPlan, setEditingPlan] = useState<PricingPlan | null>(null);
@@ -705,7 +706,6 @@ export default function SuperadminPage() {
           email: adminFormData.email,
           name: adminFormData.name,
           role: adminFormData.role,
-          password: adminFormData.password || undefined,
         }),
       });
       if (response.ok) {
@@ -714,6 +714,9 @@ export default function SuperadminPage() {
         setTenantAdmins([...tenantAdmins, { ...newAdmin, tenant_name: tenant?.name || '', tenant_slug: adminFormData.tenantSlug }]);
         setShowAdminModal(false);
         setAdminFormData({ tenantSlug: '', email: '', name: '', role: 'admin', password: '' });
+        setAdminActionMsg(newAdmin.inviteSent
+          ? `Admin created — a private password setup link was emailed to ${adminFormData.email}.`
+          : `Admin created, but the setup email failed${newAdmin.inviteError ? ` (${newAdmin.inviteError})` : ''} — use the reset-link button to resend.`);
       }
     } catch (error) {
       console.error('Failed to create tenant admin:', error);
@@ -797,6 +800,23 @@ export default function SuperadminPage() {
     setShowAdminModal(true);
   };
 
+  // Privacy protocol: we never set or see a tenant admin's password. We send
+  // them a private reset link by email and they set their own.
+  const handleSendReset = async (admin: TenantAdmin) => {
+    setAdminActionMsg(null);
+    try {
+      const response = await fetch(`/api/superadmin/tenants/${admin.tenant_slug}/admins/${admin.id}/send-reset`, { method: 'POST' });
+      if (response.ok) {
+        setAdminActionMsg(`Password reset link emailed to ${admin.email} — they'll set their own password privately.`);
+      } else {
+        const data = await response.json().catch(() => ({}));
+        setAdminActionMsg(`Failed to send reset link: ${data.error || response.statusText}`);
+      }
+    } catch (err) {
+      setAdminActionMsg('Failed to send reset link — network error.');
+    }
+  };
+
   const handleSaveAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAdmin) return;
@@ -804,7 +824,7 @@ export default function SuperadminPage() {
       const response = await fetch(`/api/superadmin/tenants/${editingAdmin.tenant_slug}/admins/${editingAdmin.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: adminFormData.email, name: adminFormData.name, role: adminFormData.role, password: adminFormData.password || undefined }),
+        body: JSON.stringify({ email: adminFormData.email, name: adminFormData.name, role: adminFormData.role }),
       });
       if (response.ok) {
         const updated = await response.json();
@@ -1496,6 +1516,11 @@ export default function SuperadminPage() {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
+              {adminActionMsg && (
+                <tr>
+                  <td colSpan={6} className="px-6 py-3 text-sm text-slate-700 bg-slate-50">{adminActionMsg}</td>
+                </tr>
+              )}
               {tenantAdmins.map((admin) => (
                 <tr key={admin.id}>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
@@ -1514,6 +1539,9 @@ export default function SuperadminPage() {
                     {new Date(admin.created_at).toLocaleDateString()}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                    <Button variant="ghost" size="sm" title="Send password reset link" onClick={() => handleSendReset(admin)}>
+                      <Mail className="w-4 h-4" />
+                    </Button>
                     <Button variant="ghost" size="sm" onClick={() => handleEditAdmin(admin)}>
                       <Edit className="w-4 h-4" />
                     </Button>
@@ -2224,18 +2252,15 @@ export default function SuperadminPage() {
                   required
                 />
               </div>
-              {editingAdmin && (
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-black">Reset Password</label>
-                  <input
-                    type="password"
-                    value={adminFormData.password}
-                    onChange={(e) => setAdminFormData({ ...adminFormData, password: e.target.value })}
-                    className="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 text-black"
-                    placeholder="Leave blank to keep current password"
-                  />
-                  <p className="text-xs text-amber-600 mt-1">Enter a new password to reset it. Leave blank to keep the existing password.</p>
+              {editingAdmin ? (
+                <div className="mb-4 rounded-md border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs text-slate-600">Passwords are private — you can't see or set them here. Send the admin a secure link and they'll set their own.</p>
+                  <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => handleSendReset(editingAdmin)}>
+                    <Mail className="w-4 h-4 mr-1" /> Send password reset link
+                  </Button>
                 </div>
+              ) : (
+                <p className="mb-4 text-xs text-slate-500">A private password setup link will be emailed to the admin — no password is needed here.</p>
               )}
               <div className="mb-4">
                 <label className="block text-sm font-medium text-black">Role</label>

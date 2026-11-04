@@ -1,6 +1,8 @@
 export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from 'next/server';
 import { getSql } from '@/lib/db';
+import { randomBytes } from 'crypto';
+import { sendPasswordResetEmail } from '@/lib/email';
 import bcrypt from 'bcryptjs';
 import { requireSuperAdmin } from "@/lib/api-auth";
 import { ensureTenantTable } from "@/lib/tenant/tenant-table";
@@ -60,15 +62,12 @@ export async function POST(
       return NextResponse.json({ error: 'Tenant not found' }, { status: 404 });
     }
 
-    // Hash password if provided, otherwise try to copy from tenants.admin_password_hash
+    // Password protocol: when a password is supplied it is hashed as before.
+    // When it is not, the admin is created passwordless and emailed a private
+    // setup link — the operator never sees or chooses their password.
     let passwordHash: string | null = null;
     if (password) {
       passwordHash = await bcrypt.hash(password, 12);
-    } else {
-      const tenantRow = await sql`SELECT admin_password_hash FROM tenants WHERE slug = ${slug}`;
-      if (tenantRow.length > 0 && tenantRow[0].admin_password_hash) {
-        passwordHash = tenantRow[0].admin_password_hash;
-      }
     }
 
     const result = await sql`
@@ -77,7 +76,23 @@ export async function POST(
       RETURNING *
     `;
 
-    return NextResponse.json(result[0], { status: 201 });
+    let inviteSent = false;
+    let inviteError: string | null = null;
+    if (!passwordHash) {
+      const admin = result[0] as any;
+      const token = randomBytes(32).toString("hex");
+      const expiresAt = new Date(Date.now() + 30 * 60 * 1000);
+      await sql`
+        insert into tenant_admin_password_reset_tokens (admin_id, email, token, expires_at, used, created_at)
+        values (${admin.id}, ${email.toLowerCase()}, ${token}, ${expiresAt}, false, now())
+      `;
+      const appUrl = process.env.NEXT_PUBLIC_APP_URL || request.nextUrl.origin;
+      const sendResult = await sendPasswordResetEmail(email.toLowerCase(), name, `${appUrl}/reset-password?token=${token}`);
+      inviteSent = !!sendResult.success;
+      if (!sendResult.success) inviteError = sendResult.error ?? "email send failed";
+    }
+
+    return NextResponse.json({ ...result[0], password_hash: undefined, inviteSent, inviteError }, { status: 201 });
   } catch (error) {
     console.error('Error creating tenant admin:', error);
     return NextResponse.json({ error: 'Failed to create tenant admin' }, { status: 500 });
