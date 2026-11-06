@@ -284,7 +284,7 @@ export default function TenantAdminShell({ children, user }: TenantAdminShellPro
   }
 
   return (
-    <div className="min-h-screen flex bg-theme-bg relative">
+    <div className="h-screen flex overflow-hidden bg-theme-bg relative">
       {/* Mobile sidebar overlay */}
       {sidebarOpen && (
         <div
