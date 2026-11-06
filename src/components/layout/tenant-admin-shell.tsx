@@ -10,8 +10,9 @@ import { useTheme } from "@/components/theme/theme-provider";
 import { useTenantPermissions } from "@/hooks/use-tenant-permissions";
 import { AIChatPanel } from "@/components/ai/ai-chat-panel";
 import OnboardingBanner from "@/components/tenant-admin/onboarding-banner";
-import { Menu, X, User, Bell, Settings, Search, Command, Home, ArrowRight, Sun, Moon, LogOut, Sparkles } from "lucide-react";
+import { Menu, X, User, Bell, Settings, Search, Command, Home, ArrowRight, Sun, Moon, LogOut, Sparkles, Building2, ChevronDown, Check } from "lucide-react";
 import { NotificationBell } from "./notification-bell";
+import { useTenantContext } from "@/components/tenant-admin/tenant-context";
 
 interface TenantAdminShellProps {
   children: React.ReactNode;
@@ -125,6 +126,30 @@ function getDashboardKey(pathname: string): string | null {
 
 export default function TenantAdminShell({ children, user }: TenantAdminShellProps) {
   const pathname = usePathname();
+  const { tenantSlug } = useTenantContext();
+  const [tenantList, setTenantList] = useState<{ slug: string; name: string; kind: string; current: boolean }[]>([]);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  useEffect(() => {
+    fetch("/api/auth/tenants", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (d?.tenants) setTenantList(d.tenants); })
+      .catch(() => {});
+  }, []);
+  const switchTenant = async (slug: string) => {
+    try {
+      const res = await fetch("/api/auth/switch-tenant", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantSlug: slug }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Switch failed");
+      window.location.href = "/tenant-admin";
+    } catch (e) {
+      console.error("Tenant switch failed:", e);
+      setSwitcherOpen(false);
+    }
+  };
   const [safePath, setSafePath] = useState<string | null>(null);
   useEffect(() => { setSafePath(pathname); }, [pathname]);
   const breadcrumbs = useBreadcrumbs(safePath || "");
@@ -516,6 +541,43 @@ export default function TenantAdminShell({ children, user }: TenantAdminShellPro
                   </React.Fragment>
                 ))}
               </nav>
+
+              {/* Company switcher — entities this user belongs to */}
+              {tenantList.length > 0 && (
+                <div className="relative hidden md:block">
+                  <button
+                    onClick={() => setSwitcherOpen((v) => !v)}
+                    className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-theme-sidebar-hover transition-colors text-sm"
+                    title="Switch company"
+                  >
+                    <Building2 className="w-4 h-4 text-theme-text-tertiary" />
+                    <span className="text-theme-sidebar-text-active max-w-[10rem] truncate">
+                      {tenantList.find((t) => t.current)?.name || tenantSlug}
+                    </span>
+                    {tenantList.length > 1 && <ChevronDown className="w-3.5 h-3.5 text-theme-text-tertiary" />}
+                  </button>
+                  {switcherOpen && tenantList.length > 1 && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setSwitcherOpen(false)} />
+                      <div className="absolute left-0 top-full mt-1 z-50 w-64 rounded-xl border border-theme-border bg-theme-surface shadow-xl py-1">
+                        <p className="px-3 py-1.5 text-xs text-theme-text-tertiary">Switch company</p>
+                        {tenantList.map((t) => (
+                          <button
+                            key={t.slug}
+                            disabled={t.current}
+                            onClick={() => void switchTenant(t.slug)}
+                            className="w-full flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-theme-muted disabled:opacity-60 transition-colors"
+                          >
+                            <Check className={`w-4 h-4 shrink-0 ${t.current ? "text-theme-accent" : "opacity-0"}`} />
+                            <span className="flex-1 truncate text-theme-text-primary">{t.name}</span>
+                            <span className="text-xs text-theme-text-tertiary capitalize">{t.kind}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Top bar actions */}

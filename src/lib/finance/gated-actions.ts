@@ -826,3 +826,17 @@ registerGatedAction<Record<string, any>>("vendor_merge", {
       createdBy: ctx.decidedBy ?? ctx.requestedBy,
     }),
 });
+
+/** Intercompany mirror posting — Dr 1250 in the owed entity, Cr 2150 in the
+ *  owing entity, atomically. Opt-in treasury control: ungated unless a
+ *  treasury band or action-scoped rule exists; the approval lands in the
+ *  initiating tenant's chain while the effect spans both entities. */
+registerGatedAction<Record<string, any>>("intercompany_entry", {
+  domain: "treasury",
+  mode: "block",
+  amount: (p) => Number(p.amount ?? 0),
+  describe: (p) =>
+    `Intercompany ${p.fromTenant} → ${p.toTenant} — ${Number(p.amount ?? 0).toLocaleString()} (${p.description ?? ""})`.trim(),
+  run: async (_tenantSlug, p) =>
+    (await import("./intercompany")).postIntercompanyEntry(p as any),
+});

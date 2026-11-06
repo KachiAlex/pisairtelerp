@@ -51,6 +51,51 @@ export default function PeriodEndPage() {
     totals: { debit: number; credit: number };
   } | null>(null);
   const [consoAsOf, setConsoAsOf] = useState(today());
+  const [ic, setIc] = useState<{
+    group: string; entities: string[];
+    positions: { tenantSlug: string; receivable: number; payable: number; net: number }[];
+    groupNet: number;
+    transactions: { id: string; fromTenant: string; toTenant: string; amount: number; description: string; entryDate: string }[];
+  } | null>(null);
+  const [icForm, setIcForm] = useState({
+    direction: "owed" as "owed" | "owes", counterparty: "", amount: "",
+    date: today(), description: "", owedContra: "", owingContra: "",
+  });
+
+  const loadIc = async () => {
+    const res = await fetch(`/api/finance/intercompany?${qs()}`);
+    if (!res.ok) { setIc(null); return; }
+    const data = await res.json();
+    setIc(data.error ? null : data);
+  };
+  useEffect(() => {
+    if (tab === "consolidation" && tenantSlug) void loadIc();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, tenantSlug]);
+
+  const submitIc = async () => {
+    setBusy(true); setError(null); setMsg(null);
+    try {
+      const owed = icForm.direction === "owed";
+      const res = await fetch(`/api/finance/intercompany?${qs()}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fromTenant: owed ? tenantSlug : icForm.counterparty,
+          toTenant: owed ? icForm.counterparty : tenantSlug,
+          amount: Number(icForm.amount),
+          description: icForm.description,
+          entryDate: icForm.date,
+          fromContraAccount: icForm.owedContra,
+          toContraAccount: icForm.owingContra,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Request failed");
+      setMsg(data.status === "pending" ? "Intercompany entry sent for approval" : "Intercompany entry posted");
+      setIcForm((f) => ({ ...f, amount: "", description: "" }));
+      void loadIc();
+    } catch (e: any) { setError(e.message); } finally { setBusy(false); }
+  };
 
   const qs = () => `tenantSlug=${encodeURIComponent(tenantSlug)}`;
 
@@ -373,6 +418,106 @@ export default function PeriodEndPage() {
               <p className="text-xs text-theme-text-tertiary">
                 Eliminated net intercompany: {fmt(conso.eliminations.eliminatedNet)}
               </p>
+            </div>
+          )}
+
+          {ic && (
+            <div className="space-y-4 rounded-lg border border-theme-border bg-theme-surface/60 p-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-semibold">Intercompany</h3>
+                <button onClick={() => void loadIc()} className="text-xs text-sky-400 hover:text-sky-300">Refresh</button>
+              </div>
+
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs text-theme-text-secondary">
+                    {["Entity", "IC receivable (1250)", "IC payable (2150)", "Net"].map((h) => (
+                      <th key={h} className="px-3 py-2 text-right first:text-left">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {ic.positions.map((p) => (
+                    <tr key={p.tenantSlug} className="border-t border-theme-border">
+                      <td className="px-3 py-1.5">{p.tenantSlug}{p.tenantSlug === tenantSlug ? " (this entity)" : ""}</td>
+                      <td className="px-3 py-1.5 text-right">{fmt(p.receivable)}</td>
+                      <td className="px-3 py-1.5 text-right">{fmt(p.payable)}</td>
+                      <td className={`px-3 py-1.5 text-right ${p.net < 0 ? "text-rose-400" : ""}`}>{fmt(p.net)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-xs text-theme-text-tertiary">
+                Group net {fmt(ic.groupNet)} — zero means every IC balance is mirrored on the counterparty&rsquo;s books.
+              </p>
+
+              <div className="border-t border-theme-border pt-4">
+                <p className="mb-2 text-xs text-theme-text-secondary">Post intercompany entry (mirrored pair — Dr 1250 in the entity that is owed, Cr 2150 in the entity that owes)</p>
+                <div className="flex flex-wrap gap-2 items-end">
+                  <label className="text-xs text-theme-text-secondary">Direction
+                    <select className="block w-52 rounded bg-theme-muted px-3 py-2 text-sm"
+                      value={icForm.direction} onChange={(e) => setIcForm((f) => ({ ...f, direction: e.target.value as "owed" | "owes" }))}>
+                      <option value="owed">This entity is owed (books receivable)</option>
+                      <option value="owes">This entity owes (books payable)</option>
+                    </select>
+                  </label>
+                  <label className="text-xs text-theme-text-secondary">Counterparty
+                    <select className="block w-44 rounded bg-theme-muted px-3 py-2 text-sm"
+                      value={icForm.counterparty} onChange={(e) => setIcForm((f) => ({ ...f, counterparty: e.target.value }))}>
+                      <option value="">Select entity…</option>
+                      {ic.entities.filter((e) => e !== tenantSlug).map((e) => <option key={e} value={e}>{e}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-xs text-theme-text-secondary">Amount
+                    <input className="block w-32 rounded bg-theme-muted px-3 py-2 text-sm" inputMode="decimal"
+                      value={icForm.amount} onChange={(e) => setIcForm((f) => ({ ...f, amount: e.target.value }))} />
+                  </label>
+                  <label className="text-xs text-theme-text-secondary">Date
+                    <input type="date" className="block rounded bg-theme-muted px-3 py-2 text-sm"
+                      value={icForm.date} onChange={(e) => setIcForm((f) => ({ ...f, date: e.target.value }))} />
+                  </label>
+                  <label className="text-xs text-theme-text-secondary">Description
+                    <input className="block w-56 rounded bg-theme-muted px-3 py-2 text-sm" placeholder="e.g. Shared services recharge"
+                      value={icForm.description} onChange={(e) => setIcForm((f) => ({ ...f, description: e.target.value }))} />
+                  </label>
+                  <label className="text-xs text-theme-text-secondary">Contra credit acct — {icForm.direction === "owed" ? "this entity" : icForm.counterparty || "counterparty"}
+                    <input className="block w-28 rounded bg-theme-muted px-3 py-2 text-sm" placeholder="e.g. 4100"
+                      value={icForm.owedContra} onChange={(e) => setIcForm((f) => ({ ...f, owedContra: e.target.value }))} />
+                  </label>
+                  <label className="text-xs text-theme-text-secondary">Contra debit acct — {icForm.direction === "owed" ? icForm.counterparty || "counterparty" : "this entity"}
+                    <input className="block w-28 rounded bg-theme-muted px-3 py-2 text-sm" placeholder="e.g. 6100"
+                      value={icForm.owingContra} onChange={(e) => setIcForm((f) => ({ ...f, owingContra: e.target.value }))} />
+                  </label>
+                  <button disabled={busy || !icForm.counterparty || !icForm.amount || !icForm.description || !icForm.owedContra || !icForm.owingContra}
+                    onClick={() => void submitIc()}
+                    className="rounded bg-sky-600 px-3 py-2 text-sm hover:bg-sky-500 disabled:opacity-50">
+                    {busy ? "Posting…" : "Post IC entry"}
+                  </button>
+                </div>
+              </div>
+
+              {ic.transactions.length > 0 && (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs text-theme-text-secondary">
+                      {["Date", "Owed entity", "Owing entity", "Amount", "Description"].map((h) => (
+                        <th key={h} className="px-3 py-2 text-right first:text-left">{h}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ic.transactions.map((t) => (
+                      <tr key={t.id} className="border-t border-theme-border">
+                        <td className="px-3 py-1.5">{String(t.entryDate).slice(0, 10)}</td>
+                        <td className="px-3 py-1.5 text-right">{t.fromTenant}</td>
+                        <td className="px-3 py-1.5 text-right">{t.toTenant}</td>
+                        <td className="px-3 py-1.5 text-right">{fmt(t.amount)}</td>
+                        <td className="px-3 py-1.5 text-right">{t.description}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           )}
         </div>
