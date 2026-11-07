@@ -72,6 +72,14 @@ export function getPool(): Pool | null {
   return globalForSql.pgPool ?? null;
 }
 
+let nonTxWarned = false;
+function traceNonTx(fn: SqlTemplateFn): SqlTemplateFn {
+  if (process.env.NODE_ENV === "production" || nonTxWarned || !fn) return fn;
+  nonTxWarned = true;
+  console.warn("[non-tx-query] getSql() bypasses the transaction pool — fire-and-forget DB work must use afterCommit");
+  return fn;
+}
+
 export function getSql(): SqlTemplateFn {
   const connectionString = process.env.DATABASE_URL;
   const isProduction = process.env.NODE_ENV === "production";
@@ -107,7 +115,7 @@ export function getSql(): SqlTemplateFn {
         console.warn("Falling back to mock SQL client (development only)");
       }
     }
-    return globalForSql.sqlClient!;
+    return traceNonTx(globalForSql.sqlClient!);
   }
 
   if (isProduction) {
@@ -130,5 +138,5 @@ export function getSql(): SqlTemplateFn {
     console.warn("DATABASE_URL not configured — using in-memory mock SQL client (dev only).");
   }
 
-  return globalForSql.sqlClient!;
+  return traceNonTx(globalForSql.sqlClient!);
 }

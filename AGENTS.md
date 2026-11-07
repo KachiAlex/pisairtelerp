@@ -83,3 +83,11 @@
 - SESSION_SECRET: fails closed in production (was silently deriving from DATABASE_URL). Required in prod .env.
 - Schema-drift gate: `node scripts/check-schema-drift.mjs` — every `create table if not exists` in src must have a matching `db/migrations/*.sql` (handles `schema.`-qualified names). `20251001_baseline_schema.sql` is a full pg_dump of prod (marked applied — never re-run); new runtime-created tables need a real migration file or the checker fails.
 - Login throttling already lives in `src/lib/rate-limit.ts` (DB-backed `api_rate_limits` + in-memory fast path) — wired into login/forgot/reset/signup.
+
+## Schema drift convergence
+- `db/schema-baseline-20261107.sql` = pg_dump --schema-only snapshot of prod. Refresh after each normalization migration; it is the canonical shape, migrations + ensure*Tables must agree with it.
+- ensure*Tables remains load-bearing (runtime provisioning) — do not delete; treat `coalesce(a,b)` column shims as debt to remove via normalization migrations, not new code.
+
+## Ops
+- `*/10` `/opt/syspro-erp/cron/error-watch.sh` — greps app docker logs for error patterns (>=5/10min alerts via send-alert.py). Tune via ERROR_THRESHOLD env.
+- `/opt/syspro-erp/cron/offsite-backup.sh` — rclone sync of /root/db-backups to remote `offsite:syspro-erp/db-backups`. Needs `rclone config` once + a 03:30 cron line; no-ops until rclone is installed.

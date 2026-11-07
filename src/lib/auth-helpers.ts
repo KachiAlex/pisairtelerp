@@ -154,18 +154,6 @@ export async function validateTenantAccess(user: SessionUser, requestedTenantSlu
       `;
       if (Array.isArray(empRows) && empRows.length > 0) return true;
 
-      // Check tenant_user_roles first (role assignment table)
-      const roleRows = await sql`
-        SELECT 1 FROM tenant_user_roles WHERE tenant_slug = ${requestedTenantSlug} AND user_id = ${user.id} LIMIT 1
-      `;
-      if (Array.isArray(roleRows) && roleRows.length > 0) return true;
-
-      // Check tenant_members table as a fallback
-      const memberRows = await sql`
-        SELECT 1 FROM tenant_members WHERE tenant_slug = ${requestedTenantSlug} AND user_id = ${user.id} LIMIT 1
-      `;
-      if (Array.isArray(memberRows) && memberRows.length > 0) return true;
-
       return false;
     });
   } catch (error) {
