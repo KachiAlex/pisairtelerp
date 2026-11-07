@@ -32,7 +32,8 @@ function normalize(row: any) {
  * { action: 'reopen' } — reopen a closed cycle
  * { name, periodStart, periodEnd } — update while open
  */
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "write");
     const _gate1 = await requireModuleGate(request, "people", "write");

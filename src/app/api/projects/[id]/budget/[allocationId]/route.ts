@@ -6,8 +6,9 @@ import { deleteBudgetAllocation } from "@/lib/projects/db";
 
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string; allocationId: string } }
+  props: { params: Promise<{ id: string; allocationId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "delete");
     const _gate1 = await requireModuleGate(request, "projects", "write");

@@ -1,5 +1,5 @@
 "use client";
-import React, { useEffect, useState, useMemo } from "react";
+import React, { Suspense, useEffect, useState, useMemo } from "react";
 import { useCallback } from "react";
 import { useSearchParams } from "next/navigation";
 import { MoreVertical, Trash2, Edit2, Eye, Grid3x3, Table2, Kanban, Filter, ChevronDown, X, Plus } from "lucide-react";
@@ -59,7 +59,7 @@ function StageSelect({ value, onChange }: { value: string; onChange: (v: string)
   );
 }
 
-export default function LeadsPage() {
+function LeadsPageInner() {
   const searchParams = useSearchParams();
   const ts = searchParams.get("tenantSlug") ;
   const [leads, setLeads] = useState<Lead[]>([]);
@@ -818,5 +818,13 @@ export default function LeadsPage() {
         />
       )}
     </div>
+  );
+}
+
+export default function LeadsPage() {
+  return (
+    <Suspense fallback={null}>
+      <LeadsPageInner />
+    </Suspense>
   );
 }

@@ -12,12 +12,10 @@ const patchSchema = z.object({
   approvedBy: z.string().optional(),
 });
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-    const _scope = await requireModuleAccess(request, "people", "write");
-    if (!_scope.ok) return _scope.response;
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const _scope = await requireModuleAccess(request, "people", "write");
+  if (!_scope.ok) return _scope.response;
 
   try {
     const body = await request.json();
@@ -48,12 +46,10 @@ export async function PATCH(
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-    const _scope = await requireModuleAccess(request, "people", "write");
-    if (!_scope.ok) return _scope.response;
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const _scope = await requireModuleAccess(request, "people", "write");
+  if (!_scope.ok) return _scope.response;
 
   try {
     const tenantSlug = request.headers.get("x-tenant-slug");

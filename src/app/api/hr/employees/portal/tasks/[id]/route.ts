@@ -16,12 +16,10 @@ const updateStatusSchema = z.object({
  * Employee updates the status of their own task.
  * HOD can also update status of tasks in their department.
  */
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const session = resolveEmployeeSession(request);
-    if (session && (await isTenantSuspended(session.tenantSlug))) return NextResponse.json({ error: "Tenant is suspended" }, { status: 403 }); if (!session) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+  if (session && (await isTenantSuspended(session.tenantSlug))) return NextResponse.json({ error: "Tenant is suspended" }, { status: 403 });if (!session) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
 
   try {
     const sql = SQL;
@@ -151,12 +149,10 @@ export async function PATCH(
  * DELETE /api/hr/employees/portal/tasks/[id]
  * HOD or HR can delete a task.
  */
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const session = resolveEmployeeSession(request);
-    if (session && (await isTenantSuspended(session.tenantSlug))) return NextResponse.json({ error: "Tenant is suspended" }, { status: 403 }); if (!session) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+  if (session && (await isTenantSuspended(session.tenantSlug))) return NextResponse.json({ error: "Tenant is suspended" }, { status: 403 });if (!session) return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
 
   const employeeRole = (session.role || "staff").toLowerCase();
   const isHOD = employeeRole === "hod" || employeeRole === "head_of_department";

@@ -5,12 +5,10 @@ import { requireSuperAdmin } from "@/lib/api-auth";
 
 const sql = getSql();
 
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-    const _auth = await requireSuperAdmin(request);
-    if (!_auth.ok) return _auth.response;
+export async function PUT(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const _auth = await requireSuperAdmin(request);
+  if (!_auth.ok) return _auth.response;
 
   try {
     const { id } = params;
@@ -38,12 +36,10 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: { id: string } }
-) {
-    const _auth = await requireSuperAdmin(request);
-    if (!_auth.ok) return _auth.response;
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const _auth = await requireSuperAdmin(request);
+  if (!_auth.ok) return _auth.response;
 
   try {
     const { id } = params;

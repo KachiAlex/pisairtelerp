@@ -8,7 +8,8 @@ import {
   updateQuotationStatus,
 } from "@/lib/sales/quotations";
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const _scope = await requireModuleAccess(request, "sales", "read");
   if (!_scope.ok) return _scope.response;
   try {
@@ -22,7 +23,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const _scope = await requireModuleAccess(request, "sales", "write");
   if (!_scope.ok) return _scope.response;
   try {
@@ -43,7 +45,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const _scope = await requireModuleAccess(request, "sales", "write");
   if (!_scope.ok) return _scope.response;
   try {

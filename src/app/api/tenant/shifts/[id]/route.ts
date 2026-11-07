@@ -29,7 +29,8 @@ function normalize(row: any) {
  * PATCH /api/tenant/shifts/[id]
  * { name?, startTime?, endTime?, daysOfWeek?, graceMinutes?, isActive? }
  */
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "write");
     const _gate1 = await requireModuleGate(request, "people", "write");
@@ -77,7 +78,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
 }
 
 /** DELETE /api/tenant/shifts/[id] — removes shift + its assignments */
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "write");
     const _gate2 = await requireModuleGate(request, "people", "write");

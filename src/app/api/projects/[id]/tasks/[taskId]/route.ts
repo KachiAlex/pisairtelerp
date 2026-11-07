@@ -24,8 +24,9 @@ function parseTaskStatus(input: string): string {
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string; taskId: string } }
+  props: { params: Promise<{ id: string; taskId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "write");
     const _gate1 = await requireModuleGate(request, "projects", "write");
@@ -82,8 +83,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string; taskId: string } }
+  props: { params: Promise<{ id: string; taskId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "delete");
     const _gate2 = await requireModuleGate(request, "projects", "write");

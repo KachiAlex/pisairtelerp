@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `test-notify-${Date.now()}`;
@@ -83,7 +84,7 @@ afterAll(async () => {
 
 const q = async (text: string, params: any[] = [TENANT]) => (await db.query(text, params)).rows;
 
-describe("emitEvent → domain_events + routing", () => {
+describe.runIf(hasDb)("emitEvent → domain_events + routing", () => {
   it("writes the event and fans out email outbox rows to resolved role recipients", async () => {
     const { emitEvent } = await import("../lib/notify");
     await emitEvent({
@@ -191,7 +192,7 @@ describe("emitEvent → domain_events + routing", () => {
   });
 });
 
-describe("drainNotificationOutbox", () => {
+describe.runIf(hasDb)("drainNotificationOutbox", () => {
   it("sends pending email rows and records sent status", async () => {
     const { drainNotificationOutbox } = await import("../lib/notify");
     const result = await drainNotificationOutbox(100);
@@ -223,7 +224,7 @@ describe("drainNotificationOutbox", () => {
   });
 });
 
-describe("business-event emitters", () => {
+describe.runIf(hasDb)("business-event emitters", () => {
   it("initiateApproval notifies step-0 approvers; decision notifies requester", async () => {
     const { initiateApproval, processApprovalDecision } = await import("../lib/finance/approvals");
     const approval = await initiateApproval({
@@ -385,7 +386,7 @@ const waitFor = async (fn: () => Promise<boolean>, ms = 8000) => {
   return false;
 };
 
-describe("user preferences", () => {
+describe.runIf(hasDb)("user preferences", () => {
   it("daily frequency holds email rows until the digest pass, which sends them once", async () => {
     const { emitEvent, drainNotificationOutbox } = await import("../lib/notify");
     await db.query(
@@ -466,7 +467,7 @@ describe("user preferences", () => {
   });
 });
 
-describe("second-wave emitters", () => {
+describe.runIf(hasDb)("second-wave emitters", () => {
   it("upsertCustomer emits customer.credit_hold only on the transition", async () => {
     const { upsertCustomer } = await import("../lib/finance/credit-control");
     await upsertCustomer({ tenantSlug: TENANT, customerCode: "HOLD-1", name: "Hold Co", creditHold: false });

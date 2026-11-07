@@ -53,12 +53,10 @@ export async function GET(
   }
 }
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-    const _auth = await requireSuperAdmin(request);
-    if (!_auth.ok) return _auth.response;
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
+  const _auth = await requireSuperAdmin(request);
+  if (!_auth.ok) return _auth.response;
 
   const { id } = await params;
   try {

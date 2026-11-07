@@ -11,6 +11,7 @@ vi.mock('@/lib/sql-client', () => ({
     mapRows: vi.fn((r: any) => r),
   },
   sql: vi.fn(),
+  tryBlock: async (fn: any) => fn(),
 }));
 
 vi.mock('@/lib/finance/db', () => ({

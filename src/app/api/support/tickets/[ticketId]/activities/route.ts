@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, context: any) {
   if (_gate1) return _gate1;
   const { searchParams } = new URL(request.url);
   const tenantSlug = ctx.tenantSlug;
-  const activities = await listTicketActivities(tenantSlug, context.params.ticketId);
+  const activities = await listTicketActivities(tenantSlug, (await context.params).ticketId);
   return NextResponse.json({ activities });
 }
 
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, context: any) {
   }
 
   const tenantSlug = ctx.tenantSlug;
-  const ticket = await getTicketById(tenantSlug, context.params.ticketId);
+  const ticket = await getTicketById(tenantSlug, (await context.params).ticketId);
   if (!ticket) {
     return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
   }

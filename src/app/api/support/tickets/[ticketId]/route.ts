@@ -23,7 +23,7 @@ export async function GET(request: NextRequest, context: any) {
   if (_gate1) return _gate1;
   const { searchParams } = new URL(request.url);
   const tenantSlug = ctx.tenantSlug;
-  const ticket = await getTicketById(tenantSlug, context.params.ticketId);
+  const ticket = await getTicketById(tenantSlug, (await context.params).ticketId);
   if (!ticket) {
     return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
   }
@@ -47,7 +47,7 @@ export async function PATCH(request: NextRequest, context: any) {
 
   const tenantSlug = ctx.tenantSlug;
 
-  const ticket = await updateTicket(tenantSlug, context.params.ticketId, {
+  const ticket = await updateTicket(tenantSlug, (await context.params).ticketId, {
     status: body.status,
     assignedEngineerId: body.assignedEngineerId,
     backupEngineerId: body.backupEngineerId,

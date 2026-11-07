@@ -6,7 +6,8 @@ import { db } from "@/lib/sql-client";
 import { ensureAttendanceVerificationTables, issueQrToken } from "@/lib/attendance-verification";
 import QRCode from "qrcode";
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "read");
     const _gate = await requireModuleAccess(request, "people", "read");

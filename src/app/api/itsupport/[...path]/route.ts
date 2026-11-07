@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from 'next/server';
 
 // Compatibility proxy: forward /api/itsupport/* -> /api/support/* on same origin
-export async function GET(request: NextRequest, { params }: { params: { path: string[] } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ path: string[] }> }) {
+  const params = await props.params;
   try {
     const path = params.path?.join('/') || '';
     const url = new URL(request.url);
@@ -28,22 +29,22 @@ export async function GET(request: NextRequest, { params }: { params: { path: st
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { path: string[] } }) {
-  return GET(request, { params });
+export async function POST(request: NextRequest, props: { params: Promise<{ path: string[] }> }) {
+  return GET(request, props);
 }
 
-export async function PUT(request: NextRequest, { params }: { params: { path: string[] } }) {
-  return GET(request, { params });
+export async function PUT(request: NextRequest, props: { params: Promise<{ path: string[] }> }) {
+  return GET(request, props);
 }
 
-export async function PATCH(request: NextRequest, { params }: { params: { path: string[] } }) {
-  return GET(request, { params });
+export async function PATCH(request: NextRequest, props: { params: Promise<{ path: string[] }> }) {
+  return GET(request, props);
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: { path: string[] } }) {
-  return GET(request, { params });
+export async function DELETE(request: NextRequest, props: { params: Promise<{ path: string[] }> }) {
+  return GET(request, props);
 }
 
-export async function OPTIONS(request: NextRequest, { params }: { params: { path: string[] } }) {
-  return GET(request, { params });
+export async function OPTIONS(request: NextRequest, props: { params: Promise<{ path: string[] }> }) {
+  return GET(request, props);
 }

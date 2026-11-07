@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `test-finops-${Date.now()}`;
@@ -60,7 +61,7 @@ async function makeInvoice(overrides: any = {}) {
   } as any);
 }
 
-describe("sales returns (credit notes)", () => {
+describe.runIf(hasDb)("sales returns (credit notes)", () => {
   it("posts a reversing JE, reduces invoice balance, and records negative VAT", async () => {
     if (!process.env.DATABASE_URL) return;
     const { createSalesReturn, listReturns } = await import("../lib/finance/returns");
@@ -106,7 +107,7 @@ describe("sales returns (credit notes)", () => {
   }, T);
 });
 
-describe("purchase returns (debit notes)", () => {
+describe.runIf(hasDb)("purchase returns (debit notes)", () => {
   it("posts a reversing JE against the bill", async () => {
     if (!process.env.DATABASE_URL) return;
     const { createBill } = await import("../lib/finance/bills");
@@ -145,7 +146,7 @@ describe("purchase returns (debit notes)", () => {
   }, T);
 });
 
-describe("landed cost", () => {
+describe.runIf(hasDb)("landed cost", () => {
   it("allocates freight by value, updates unit cost, and capitalizes to inventory", async () => {
     if (!process.env.DATABASE_URL) return;
     const { createLandedCostVoucher } = await import("../lib/inventory/landed-cost");
@@ -198,7 +199,7 @@ describe("landed cost", () => {
   }, T);
 });
 
-describe("recurring invoices", () => {
+describe.runIf(hasDb)("recurring invoices", () => {
   it("generates due invoices and advances the schedule", async () => {
     if (!process.env.DATABASE_URL) return;
     const { createRecurringTemplate, generateDueInvoices, getRecurringTemplate } =
@@ -228,7 +229,7 @@ describe("recurring invoices", () => {
   }, T);
 });
 
-describe("consolidation", () => {
+describe.runIf(hasDb)("consolidation", () => {
   it("consolidates a trial balance across group entities", async () => {
     if (!process.env.DATABASE_URL) return;
     const { setConsolidationGroup, consolidatedTrialBalance } =

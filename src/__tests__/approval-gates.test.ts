@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 240000;
 const TENANT = `test-approve-${Date.now()}`;
@@ -55,7 +56,7 @@ beforeAll(async () => {
 
 afterAll(async () => { if (db) await cleanup(); }, T);
 
-describe("approval gates", () => {
+describe.runIf(hasDb)("approval gates", () => {
   it("requiresApproval honors tenant thresholds and ignores unconfigured tenants", async () => {
     const { requiresApproval } = await import("../lib/finance/approvals");
     expect(await requiresApproval(TENANT, "journal_entry", { amount: 500 })).toBe(false);

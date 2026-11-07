@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `test-depth-${Date.now()}`;
@@ -61,7 +62,7 @@ async function jeLinesFor(referenceId: string) {
   return rows.rows ?? rows;
 }
 
-describe("timesheet → invoice billing", () => {
+describe.runIf(hasDb)("timesheet → invoice billing", () => {
   it("generates an invoice for approved billable time and marks logs billed", async () => {
     const { generateTimesheetInvoice, billableTimeSummary, setProjectBilling } =
       await import("../lib/finance/timesheet-billing");
@@ -114,7 +115,7 @@ describe("timesheet → invoice billing", () => {
   }, T);
 });
 
-describe("CSV import", () => {
+describe.runIf(hasDb)("CSV import", () => {
   it("imports customers with row-level error reporting", async () => {
     const { importCsv } = await import("../lib/import/csv-import");
     const csv = [
@@ -170,7 +171,7 @@ describe("CSV import", () => {
   }, T);
 });
 
-describe("POS", () => {
+describe.runIf(hasDb)("POS", () => {
   it("requires an open shift and reconciles on close", async () => {
     const { createPosSale } = await import("../lib/pos/sales");
     const { openShift, getOpenShift, closeShift, getShiftSummary } = await import("../lib/pos/shifts");
@@ -270,7 +271,7 @@ describe("POS", () => {
   }, T);
 });
 
-describe("customer portal", () => {
+describe.runIf(hasDb)("customer portal", () => {
   it("serves a read-only invoice view by token and honors revocation", async () => {
     const { createPortalToken, portalView, revokePortalToken } = await import("../lib/finance/portal");
     const { insertFinanceInvoice } = await import("../lib/finance/db");
@@ -296,7 +297,7 @@ describe("customer portal", () => {
   }, T);
 });
 
-describe("low-code custom fields", () => {
+describe.runIf(hasDb)("low-code custom fields", () => {
   it("defines fields, validates values, and persists into metadata", async () => {
     const { defineCustomField, setCustomFieldValues, getCustomFieldValues } =
       await import("../lib/platform/custom-fields");
@@ -335,7 +336,7 @@ describe("low-code custom fields", () => {
   }, T);
 });
 
-describe("storefront", () => {
+describe.runIf(hasDb)("storefront", () => {
   it("lists the catalog, takes an order, and confirms it into an invoice", async () => {
     const { getCatalog, placeOrder, confirmOrder, getOrderStatus } =
       await import("../lib/storefront/orders");

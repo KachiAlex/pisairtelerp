@@ -31,8 +31,9 @@ function toClientAssignment(row: any) {
 // GET current assignments for a task
 export async function GET(
   request: Request,
-  { params }: { params: { id: string; taskId: string } }
+  props: { params: Promise<{ id: string; taskId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "read");
     const _gate1 = await requireModuleGate(request, "projects", "read");
@@ -51,8 +52,9 @@ export async function GET(
 // endpoint performs no department-based filtering or restriction.
 export async function POST(
   request: Request,
-  { params }: { params: { id: string; taskId: string } }
+  props: { params: Promise<{ id: string; taskId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "write");
     const _gate2 = await requireModuleGate(request, "projects", "write");
@@ -140,8 +142,9 @@ export async function POST(
 // DELETE: remove a single assignment
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string; taskId: string } }
+  props: { params: Promise<{ id: string; taskId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "write");
     const _gate3 = await requireModuleGate(request, "projects", "write");

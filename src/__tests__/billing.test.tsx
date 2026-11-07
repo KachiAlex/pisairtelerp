@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /// <reference types="vitest" />
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";

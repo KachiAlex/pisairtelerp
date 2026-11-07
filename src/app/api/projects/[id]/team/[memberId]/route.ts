@@ -6,8 +6,9 @@ import { updateProjectTeamMember, removeProjectTeamMember } from "@/lib/projects
 
 export async function PATCH(
   request: Request,
-  { params }: { params: { id: string; memberId: string } }
+  props: { params: Promise<{ id: string; memberId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "write");
     const _gate1 = await requireModuleGate(request, "projects", "write");
@@ -29,8 +30,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: Request,
-  { params }: { params: { id: string; memberId: string } }
+  props: { params: Promise<{ id: string; memberId: string }> }
 ) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request as any, "delete");
     const _gate2 = await requireModuleGate(request, "projects", "write");

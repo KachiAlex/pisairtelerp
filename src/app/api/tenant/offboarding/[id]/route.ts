@@ -37,7 +37,8 @@ function normalize(row: any) {
  *  - { action: 'cancel' }              — cancel an active offboarding
  *  - { reason, lastWorkingDay, notes } — update fields while active
  */
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "write");
     const _gate1 = await requireModuleGate(request, "people", "write");

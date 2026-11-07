@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `test-serial-${Date.now()}`;
@@ -64,7 +65,7 @@ afterAll(async () => {
   if (db) await cleanup();
 }, T);
 
-describe("serial tracking", () => {
+describe.runIf(hasDb)("serial tracking", () => {
   it("rejects a serial-tracked receipt without serial numbers", async () => {
     if (!process.env.DATABASE_URL) return;
     await expect(
@@ -164,7 +165,7 @@ describe("serial tracking", () => {
   }, T);
 });
 
-describe("batch tracking", () => {
+describe.runIf(hasDb)("batch tracking", () => {
   it("rejects batch movements without a lot number", async () => {
     if (!process.env.DATABASE_URL) return;
     await expect(
@@ -241,7 +242,7 @@ describe("batch tracking", () => {
   }, T);
 });
 
-describe("serial transfer", () => {
+describe.runIf(hasDb)("serial transfer", () => {
   it("relocates serials between warehouses", async () => {
     if (!process.env.DATABASE_URL) return;
     const from = await createWarehouse(TENANT, { name: "From WH", code: "FWH" });
@@ -277,7 +278,7 @@ describe("serial transfer", () => {
   }, T);
 });
 
-describe("e-invoice submission", () => {
+describe.runIf(hasDb)("e-invoice submission", () => {
   it("submits to the sandbox provider and records IRN", async () => {
     if (!process.env.DATABASE_URL) return;
     const invoice = await insertFinanceInvoice({

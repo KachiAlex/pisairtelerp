@@ -41,7 +41,7 @@ export async function POST(request: NextRequest) {
 
     // Log audit trail for each deleted tenant
     for (const r of res) {
-      await logAuditAction('delete', 'tenant', r.id.toString(), { deleted_at: new Date(), count: res.length }, r.slug, request.ip);
+      await logAuditAction('delete', 'tenant', r.id.toString(), { deleted_at: new Date(), count: res.length }, r.slug, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim());
     }
 
     return NextResponse.json(

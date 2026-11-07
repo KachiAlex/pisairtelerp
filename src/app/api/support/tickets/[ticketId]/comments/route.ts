@@ -15,7 +15,7 @@ export async function GET(request: NextRequest, context: any) {
   if (_gate1) return _gate1;
   const { searchParams } = new URL(request.url);
   const tenantSlug = ctx.tenantSlug;
-  const comments = await listTicketComments(tenantSlug, context.params.ticketId);
+  const comments = await listTicketComments(tenantSlug, (await context.params).ticketId);
   return NextResponse.json({ comments });
 }
 
@@ -38,7 +38,7 @@ export async function POST(request: NextRequest, context: any) {
   const tenantSlug = ctx.tenantSlug;
   const comment = await addTicketComment({
     tenantSlug,
-    ticketId: context.params.ticketId,
+    ticketId: (await context.params).ticketId,
     body: body.body,
     authorId: ctx.userId !== "unknown" ? ctx.userId : body.authorId,
     commentType: body.commentType,

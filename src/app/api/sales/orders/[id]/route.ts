@@ -7,7 +7,8 @@ import { ensureSalesOrdersTable, findOrder, fulfillOrder, mapOrder } from "@/lib
 
 const FULFILLING_STATUSES = new Set(["Completed", "Delivered", "Fulfilled"]);
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const scope = await requireModuleAccess(request, "sales", "write");
   if (!scope.ok) return scope.response;
 
@@ -56,7 +57,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const scope = await requireModuleAccess(request, "sales", "write");
   if (!scope.ok) return scope.response;
 

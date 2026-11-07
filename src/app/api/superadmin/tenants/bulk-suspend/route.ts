@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
 
     // Log audit trail
     for (const r of res) {
-      await logAuditAction('suspend', 'tenant', r.id.toString(), { count: res.length }, r.slug, request.ip);
+      await logAuditAction('suspend', 'tenant', r.id.toString(), { count: res.length }, r.slug, request.headers.get('x-forwarded-for')?.split(',')[0]?.trim());
     }
 
     return NextResponse.json(

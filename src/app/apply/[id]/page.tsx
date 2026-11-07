@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Briefcase, MapPin, DollarSign, Users, Calendar, CheckCircle, Loader2, ArrowLeft, Upload, FileText, X, Sparkles, AlertCircle } from "lucide-react";
 import Link from "next/link";
@@ -18,7 +18,7 @@ interface Requisition {
   requiredSkills: string[];
 }
 
-export default function ApplyPage() {
+function ApplyPageInner() {
   const params = useParams();
   const searchParams = useSearchParams();
   const id = params.id as string;
@@ -475,5 +475,13 @@ export default function ApplyPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function ApplyPage() {
+  return (
+    <Suspense fallback={null}>
+      <ApplyPageInner />
+    </Suspense>
   );
 }

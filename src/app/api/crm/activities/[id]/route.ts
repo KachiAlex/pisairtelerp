@@ -47,13 +47,15 @@ async function gateRequest(request: NextRequest, id: string) {
   return { ok: true as const, auth: gate.auth, record };
 }
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const gate = await gateRequest(request, params.id);
   if (!gate.ok) return gate.response;
   return NextResponse.json({ activity: gate.record });
 }
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const gate = await gateRequest(request, params.id);
   if (!gate.ok) return gate.response;
 
@@ -94,7 +96,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const gate = await gateRequest(request, params.id);
   if (!gate.ok) return gate.response;
 

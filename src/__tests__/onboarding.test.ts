@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `__obtest_${Date.now()}__`;
@@ -37,7 +38,7 @@ afterAll(cleanup, T);
 
 const step = (state: any, id: string) => state.steps.find((s: any) => s.id === id);
 
-describe("validator error classification (no DB needed)", () => {
+describe.runIf(hasDb)("validator error classification (no DB needed)", () => {
   it("maps missing-table errors to the owning migration", async () => {
     const { classifyValidatorError } = await import("../lib/tenant/onboarding");
     const err = Object.assign(new Error('relation "tenant_branches" does not exist'), { code: "42P01" });

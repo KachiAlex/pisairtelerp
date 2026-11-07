@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 240000;
 const TENANT = `test-poshard-${Date.now()}`;
@@ -77,7 +78,7 @@ afterAll(async () => {
   if (db) await cleanup();
 }, T);
 
-describe("POS registers & multi-till shifts", () => {
+describe.runIf(hasDb)("POS registers & multi-till shifts", () => {
   it("allows one open shift per register — two registers run in parallel", async () => {
     const { createRegister } = await import("../lib/pos/registers");
     const { openShift, getOpenShift, closeShift } = await import("../lib/pos/shifts");
@@ -101,7 +102,7 @@ describe("POS registers & multi-till shifts", () => {
   }, T);
 });
 
-describe("POS sale integrity", () => {
+describe.runIf(hasDb)("POS sale integrity", () => {
   let saleId = "";
   let receiptNo = "";
 
@@ -227,7 +228,7 @@ describe("POS sale integrity", () => {
   }, T);
 });
 
-describe("cash control", () => {
+describe.runIf(hasDb)("cash control", () => {
   it("tracks pay-in/pay-out in expected cash and flags over-tolerance variance", async () => {
     const { openShift, closeShift, getShiftSummary, addCashMovement } = await import("../lib/pos/shifts");
     const { createPosSale } = await import("../lib/pos/sales");
@@ -255,7 +256,7 @@ describe("cash control", () => {
   }, T);
 });
 
-describe("held sales, price lists & loyalty", () => {
+describe.runIf(hasDb)("held sales, price lists & loyalty", () => {
   it("parks and resumes a cart", async () => {
     const { holdSale, listHeldSales, deleteHeldSale } = await import("../lib/pos/held");
     const h = await holdSale(TENANT, { label: "Customer stepped out", cart: [{ sku: "X" }] });

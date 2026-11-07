@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 240000;
 const TENANT = `test-erpdepth-${Date.now()}`;
@@ -82,7 +83,7 @@ afterAll(async () => {
   if (db) await cleanup();
 }, T);
 
-describe("fixed assets", () => {
+describe.runIf(hasDb)("fixed assets", () => {
   let assetId: string;
 
   it("creates an asset with a full straight-line schedule", async () => {
@@ -135,7 +136,7 @@ describe("fixed assets", () => {
   }, T);
 });
 
-describe("FX revaluation", () => {
+describe.runIf(hasDb)("FX revaluation", () => {
   const asOf = "2026-03-31";
   let invoiceId: string;
   let revalId: string;
@@ -184,7 +185,7 @@ describe("FX revaluation", () => {
   }, T);
 });
 
-describe("POS promotions", () => {
+describe.runIf(hasDb)("POS promotions", () => {
   it("percent and bogo promos discount matching lines; expired promos don't apply", async () => {
     const { upsertPromotion, applyPromotions } = await import("../lib/pos/promotions");
     const now = new Date();
@@ -218,7 +219,7 @@ describe("POS promotions", () => {
   }, T);
 });
 
-describe("manufacturing subcontracting + batches", () => {
+describe.runIf(hasDb)("manufacturing subcontracting + batches", () => {
   beforeAll(async () => {
     if (!db) return;
     await db.query(
@@ -281,7 +282,7 @@ describe("manufacturing subcontracting + batches", () => {
   }, T);
 });
 
-describe("dunning automation", () => {
+describe.runIf(hasDb)("dunning automation", () => {
   it("cycle issues the correct level, is idempotent, and applies credit hold", async () => {
     const { insertFinanceInvoice } = await import("../lib/finance/db");
     const { runDunningCycle, listDunningNotices } = await import("../lib/finance/credit-control");

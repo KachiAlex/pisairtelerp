@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `test-bankstmt-${Date.now()}`;
@@ -30,7 +31,7 @@ beforeAll(async () => {
 
 afterAll(async () => { if (db) await cleanup(); }, T);
 
-describe("bank statement import & matching", () => {
+describe.runIf(hasDb)("bank statement import & matching", () => {
   it("imports lines and reports summary by status", async () => {
     const { importStatementLines, statementSummary, listStatementLines } = await import("../lib/finance/bank-statement");
     const out = await importStatementLines({

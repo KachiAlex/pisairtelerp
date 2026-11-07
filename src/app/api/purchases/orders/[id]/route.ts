@@ -4,7 +4,8 @@ import { validateTenantContext } from "@/lib/tenant-admin/utils";
 import { requireModuleGate } from "@/lib/api-auth";
 import { db } from "@/lib/sql-client";
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "write");
     const _gate1 = await requireModuleGate(request, "finance", "write");
@@ -51,7 +52,8 @@ export async function PATCH(request: NextRequest, { params }: { params: { id: st
   }
 }
 
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   try {
     const context = validateTenantContext(request, "delete");
     const _gate1 = await requireModuleGate(request, "finance", "write");

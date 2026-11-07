@@ -19,7 +19,8 @@ const patchSchema = z.object({
   managerId: z.string().nullable(),
 });
 
-export async function PATCH(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PATCH(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const context = validateTenantContext(request, "write");
   const _gate = await requireModuleAccess(request, "people", "write");
   if (!_gate.ok) return _gate.response;

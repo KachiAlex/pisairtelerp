@@ -6,19 +6,20 @@ import { updateProject, toProjectResponse } from "@/lib/projects/db";
 
 async function restore(
   request: Request,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+    const { id } = await params;
   try {
     const context = validateTenantContext(request as any, "write");
     const _gate1 = await requireModuleGate(request, "projects", "write");
     if (_gate1) return _gate1;
-    const updated = await updateProject(params.id, context.tenantSlug, { status: "IN_PROGRESS" } as any);
+    const updated = await updateProject(id, context.tenantSlug, { status: "IN_PROGRESS" } as any);
     if (!updated) {
       return NextResponse.json({ error: 'Project not found' }, { status: 404 });
     }
     return NextResponse.json({
       success: true,
-      id: params.id,
+      id: id,
       project: toProjectResponse(updated),
       message: 'Project restored successfully',
     });

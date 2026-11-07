@@ -51,7 +51,7 @@ const DropdownMenuTrigger: React.FC<DropdownMenuTriggerProps> = ({ children, asC
   const { isOpen, setIsOpen } = React.useContext(DropdownMenuContext)
 
   if (asChild && React.isValidElement(children)) {
-    return React.cloneElement(children, {
+    return React.cloneElement(children as React.ReactElement<{ onClick?: () => void }>, {
       onClick: () => setIsOpen(!isOpen),
     })
   }

@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { deleteDepartment } from "@/lib/hr/db";
 import { requireModuleAccess } from "@/lib/api-auth";
 
-export async function DELETE(request: NextRequest, { params }: { params: { id: string } }) {
+export async function DELETE(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const scope = await requireModuleAccess(request, "people", "write");
   if (!scope.ok) return scope.response;
 

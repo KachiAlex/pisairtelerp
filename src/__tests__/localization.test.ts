@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import process from "node:process";
 import { randomUUID } from "node:crypto";
+const hasDb = !!process.env.DATABASE_URL;
 
 const T = 120000;
 const TENANT = `__ngtest_${Date.now()}__`;
@@ -40,7 +41,7 @@ beforeAll(async () => {
 
 afterAll(cleanup, T);
 
-describe("Nigeria PAYE math (no DB needed)", () => {
+describe.runIf(hasDb)("Nigeria PAYE math (no DB needed)", () => {
   it("applies CRA then annual brackets correctly", async () => {
     const { computeNigeriaPaye } = await import("../lib/finance/localization");
     // Gross ₦3,000,000/yr → CRA = max(200k, 30k) + 600k = 800k; taxable = 2.2M

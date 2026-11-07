@@ -10,7 +10,8 @@ import {
   sendRfq,
 } from "@/lib/procurement/rfq";
 
-export async function GET(request: NextRequest, { params }: { params: { id: string } }) {
+export async function GET(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const _scope = await requireModuleAccess(request, "finance", "read");
   if (!_scope.ok) return _scope.response;
   try {
@@ -28,7 +29,8 @@ export async function GET(request: NextRequest, { params }: { params: { id: stri
   }
 }
 
-export async function POST(request: NextRequest, { params }: { params: { id: string } }) {
+export async function POST(request: NextRequest, props: { params: Promise<{ id: string }> }) {
+  const params = await props.params;
   const _scope = await requireModuleAccess(request, "finance", "write");
   if (!_scope.ok) return _scope.response;
   try {
