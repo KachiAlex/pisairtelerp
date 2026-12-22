@@ -4,8 +4,6 @@ import { z } from "zod";
 import {
   createFiscalPeriod,
   listFiscalPeriods,
-  getFiscalPeriod,
-  closeFiscalPeriod,
   lockFiscalPeriod,
   reopenFiscalPeriod,
   getCurrentPeriod,
@@ -102,8 +100,35 @@ export async function PATCH(request: NextRequest) {
     }
 
     if (action === "close") {
-      const period = await closeFiscalPeriod(id, tenantSlug, body.closedBy || "system", body.notes);
-      return NextResponse.json({ success: true, data: period });
+      // Route through the gated period_close action: posts the closing JE
+      // (P&L → retained earnings), carries opening balances forward, and
+      // snapshots account_closing_balance — same path as
+      // /api/accounting/periods/[id]/close.
+      const { db } = await import("@/lib/sql-client");
+      const period = (await db.query(
+        `select name from fiscal_periods where id = $1 and tenant_slug = $2`,
+        [id, tenantSlug],
+      )).rows[0];
+      if (!period) {
+        return NextResponse.json({ success: false, error: "Period not found" }, { status: 404 });
+      }
+      const { gateOrRun } = await import("@/lib/finance/gated-actions");
+      const outcome = await gateOrRun(
+        tenantSlug,
+        "period_close",
+        { periodId: id, periodName: period.name },
+        { requestedBy: body.closedBy || _scope.user?.id || "system" },
+      );
+      if (outcome.status === "pending") {
+        return NextResponse.json(
+          { success: true, pendingApproval: true, approvalId: outcome.approvalId },
+          { status: 202 },
+        );
+      }
+      if (outcome.status === "denied") {
+        return NextResponse.json({ success: false, error: outcome.error }, { status: 403 });
+      }
+      return NextResponse.json({ success: true, data: outcome.result });
     }
 
     if (action === "lock") {

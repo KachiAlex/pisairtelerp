@@ -15,7 +15,7 @@ Depth legend: **Real** = wired end-to-end · **Partial** = works with gaps ·
 
 | # | Issue | Location |
 |---|---|---|
-| S1 | **`lookupVendor` queries `vendors` with NO `tenant_slug`** — `/api/finance/vendors?search=true` exposes other tenants' vendor names/codes to any finance-read session. Also falls back to hardcoded `SAMPLE_VENDORS` on DB error (fake data returned as real). | `src/lib/finance/vendors.ts:157-214` |
+| S1 | ~~**`lookupVendor` queries `vendors` with NO `tenant_slug`**~~ ✅ **Fixed** (verified Dec 2026) — query is tenant-scoped and `SAMPLE_VENDORS` fallback is gone. | `src/lib/finance/vendors.ts:101` |
 | S2 | **Unauthenticated permission disclosure** — `GET /api/tenant/user/permissions` and `/api/tenant/user/modules` have no session check; `?tenantSlug&userId` returns any user's permission map; `user/modules` leaks `sessionEmail`/`roleId` in `_debug`. | `src/app/api/tenant/user/permissions`, `…/modules` |
 | S3 | **Caller-controlled tenantSlug** on many `/api/tenant/*` handlers (`assign-role`, `role-history`, `audit`, `assignments`) — `params.tenantSlug || scope.user.tenantSlug`; a tenant user passing another slug is a cross-tenant read/write vector where the gate doesn't bind it. | `src/app/api/tenant/*` routes |
 | S4 | **Webhook SSRF** — automation `webhook:post` accepts any URL, no allowlist; only optional `policyKey` mitigates. | `src/lib/automation/connectors.ts` |
@@ -150,16 +150,16 @@ price lists, real report engine) are unreachable from the app.
 
 ## 3. Ranked fix list
 
-**P0 — correctness/security, do first**
-1. `lookupVendor` tenant predicate + remove `SAMPLE_VENDORS` fallback (S1)
-2. Auth-gate `/api/tenant/user/{permissions,modules}`; strip `_debug` (S2)
-3. Bind `tenantSlug` to session on `/api/tenant/*` handlers (S3); add tenant predicates to `updateOperation`/`addBomLine`/`removeBomLine` (S5); auth-before-fetch in crm `[id]` routes (S7)
-4. Portal payslips `status` filter (S6)
+**P0 — correctness/security, do first** *(S1–S7 verified resolved Dec 2026)*
+1. ~~`lookupVendor` tenant predicate + remove `SAMPLE_VENDORS` fallback~~ ✅ S1 fixed
+2. ~~Auth-gate `/api/tenant/user/{permissions,modules}`; strip `_debug`~~ ✅ S2 — both endpoints verify session + bind tenant
+3. ~~Bind `tenantSlug` to session~~ ✅ S3 — `requireTenantScope` binds the body slug via `resolveRequestedTenant` and `validateTenantAccess` checks DB membership; ~~tenant predicates on manufacturing writes~~ ✅ S5 fixed; ~~auth-before-fetch in crm `[id]` routes~~ ✅ S7 — remaining oracle sites (`customers/[id]` PATCH+DELETE, `leads/[id]` GET, `contacts/[id]/convert-to-lead`) reordered Dec 2026
+4. ~~Portal payslips `status` filter~~ ✅ S6 — filter exists; tightened to finalized runs only
 5. Fix NG statutory double-write (make payroll preset write the same fields as `seedNigeriaPack`, or read-only display) + compliance check honoring `paye_annualize`
 6. Projects: normalize reads through camelizing path (one sweep fixes stats/list/tasks/assignments); fix tasks page tenant source; fix task-creation workstreamId
 7. Work orders: route stock through `recordStockMovement`; post labor/OH into WIP; pre-validate serials in storefront confirm
 8. Sales: add status control to orders UI; fix suppliers/PO PATCH routes; fix PO modal (real supplier select + Add-Item onClick); stop silent field drops on SO edit
-9. Webhook connector URL allowlist (S4); atomic payroll approve/pay
+9. ~~Webhook connector URL allowlist~~ ✅ S4 — private/reserved IP + localhost blocked, `AUTOMATION_WEBHOOK_ALLOWLIST` supported; atomic payroll approve/pay
 
 **P1 — reach the built value**
 10. Mount `revops-workspace`/`it-support-workspace`/`marketing-sales-dashboard` at their routes (or delete stubs); mount `sections/procurement.tsx` for GRN/3-way-match; wire inventory UI to stock-movements/transfers/lots/serials/valuation

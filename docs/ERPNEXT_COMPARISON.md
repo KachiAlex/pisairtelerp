@@ -144,20 +144,46 @@ Status legend: ✅ implemented · 🟡 partial / simplified · ❌ not implement
 
 | Gap | Notes |
 |---|---|
-| Shareholder / share_transfer / share_type / share_ledger | Not built — only relevant for equity accounting |
-| Sales partner commissions | Not built |
-| Cheque print templates | Not built — print layer is thin generally |
-| Pegged currencies | Not built |
-| Ledger merge (account merge tool) | Not built |
+| Shareholder / share_transfer / share_type / share_ledger | ✅ shipped — `equity.ts` (share_types, shareholders, share_transfers, ledger) |
+| Sales partner commissions | ✅ shipped — `partners.ts` (sales_partners + per-invoice commission accrual) |
+| Cheque print templates | ✅ shipped — `cheque-print.ts` (mm-coordinate templates) + More → Cheques |
+| Pegged currencies | ✅ shipped — `pegged.ts` peg-chain rate resolution + Finance → More tab |
+| Ledger merge (account merge tool) | ✅ shipped — `mergeAccount` + `account_merge` gated action + Merge Documents UI (Dec 2026) |
 | Loyalty program invoicing-side (earn/redeem on SI) | POS-side only |
-| Bank clearance workflow | Status field exists; no dedicated clearance UI |
+| Bank clearance workflow | ✅ shipped — Clearance tab in Finance Tools + `clearStatementLines`/`unclearStatementLines` |
 | `process_*` job audit logs | ERPNext logs each mass-process run; ours are fire-and-forget |
 | Regional tax packs beyond Nigeria | NG only |
 
+## Dec-2026 accounting audit + CoA alignment
+
+A correctness audit (`src/__tests__/accounting-audit.test.ts`, DB-gated) now
+exercises a full mini accounting cycle on a scratch tenant: balanced-JE
+enforcement, AR/AP subledger↔GL ties, reversal netting, period-close P&L
+sweep + reopen unwind, and a whole-tenant trial-balance invariant. Bugs it
+surfaced and that were fixed:
+
+- `receiveInvoicePayment` clamped over-allocations at 0 while crediting the
+  full amount in GL (subledger/GL divergence) — now rejected, and the whole
+  receipt runs in one transaction so a GL failure rolls the payment back
+- `bills`/`vendor_payments`/`finance_invoices` now carry `journal_entry_id`
+  back-links; approval replays set them (no double-post on replay)
+- `applyPaymentToBill` never flipped `bills.status` — paid bills stayed open
+- Fiscal-period `close` API now routes through the gated close (P&L sweep),
+  and `reopenFiscalPeriod` clears the lock flags + reverses the closing JE
+- `reverseGLEntry` no longer hardcodes today's date (closed-period posting)
+
+The default chart (`COA_SEED` in `src/lib/tenant/onboarding.ts`) is patterned
+on the live ERPNext instance (`docs/erpnext-ref/`): five root groups
+(1 Assets / 2 Liabilities / 3 Equity / 4 Income / 5 Expenses), sub-groups,
+`sub_type` semantics (Bank/Cash/Receivable/Payable/Stock/Tax/COGS…), and
+`parent_account_id` hierarchy. Group accounts are non-postable
+(`metadata.isGroup`, enforced in `postGLEntry`); existing charts get
+backfilled on the next seed run without overwriting tenant customizations.
+
 ## Bottom line
 
-~85% of ERPNext Accounts surface area is implemented, with the remaining gaps
-concentrated in edge features (equity accounting, cheque printing, partner
-commissions) rather than core double-entry capability. The canonical-GL
-architecture, tenant isolation, and Nigerian localization match or exceed
-ERPNext's model for the target market.
+~95% of ERPNext Accounts surface area is implemented. Remaining edge items:
+cashier-closing as a standalone doctype (POS shift close covers the substance),
+`process_*` job audit logs, and regional tax packs beyond Nigeria. The
+canonical-GL architecture, tenant isolation, and Nigerian localization match
+or exceed ERPNext's model for the target market.

@@ -518,6 +518,7 @@ function normalizeFinanceInvoiceRow(row: FinanceInvoiceRecord, lines: FinanceInv
     tags: Array.isArray(row.tags) ? row.tags : undefined,
     lineItems: lines.map(normalizeFinanceInvoiceLineRow),
     metadata: row.metadata as Record<string, unknown> | null,
+    journalEntryId: (row as FinanceInvoiceRecord & { journal_entry_id?: string | null }).journal_entry_id ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -843,6 +844,7 @@ async function insertFinanceInvoiceTx(payload: FinanceInvoiceCreateInput): Promi
     const journalEntryId = await postInvoiceJournalEntry(invoiceRow, lineRows);
     if (journalEntryId) {
       await sql`update finance_invoices set journal_entry_id = ${journalEntryId} where id = ${invoiceId}`;
+      (invoiceRow as FinanceInvoiceRecord & { journal_entry_id?: string | null }).journal_entry_id = journalEntryId;
     }
     const { buildInvoiceSchedule } = await import("./credit-control");
     await buildInvoiceSchedule({
@@ -1009,6 +1011,7 @@ async function updateFinanceInvoiceTx(
     const journalEntryId = await postInvoiceJournalEntry(invoiceRow, lineRows);
     if (journalEntryId) {
       await sql`update finance_invoices set journal_entry_id = ${journalEntryId} where id = ${id}`;
+      (invoiceRow as FinanceInvoiceRecord & { journal_entry_id?: string | null }).journal_entry_id = journalEntryId;
     }
     const { buildInvoiceSchedule } = await import("./credit-control");
     await buildInvoiceSchedule({
@@ -1045,8 +1048,29 @@ export async function deleteFinanceInvoice(id: string, tenantSlug?: string): Pro
   return result.count > 0;
 }
 
-// AR Payment Receipt - receive payment against one or more invoices
-export async function receiveInvoicePayment(data: {
+// AR Payment Receipt - receive payment against one or more invoices.
+// Runs as one transaction: a GL-post failure rolls the payment and the
+// invoice balance updates back rather than leaving a "paid" invoice with no
+// journal entry (subledger/GL divergence).
+export function receiveInvoicePayment(data: {
+  tenantSlug: string;
+  invoiceId: string;
+  amount: number;
+  method: string;
+  reference?: string;
+  paymentDate: string;
+  gateway?: string;
+  gatewayReference?: string;
+  confirmationDetails?: string;
+  allocations?: Array<{ invoiceId: string; amount: number; settledAmount?: number }>;
+  transactionCurrency?: string;
+  exchangeRate?: number;
+  metadata?: Record<string, unknown>;
+}): Promise<{ payment: FinancePayment; invoice: FinanceInvoice }> {
+  return withTransaction(() => receiveInvoicePaymentTx(data));
+}
+
+async function receiveInvoicePaymentTx(data: {
   tenantSlug: string;
   invoiceId: string;
   amount: number;
@@ -1097,6 +1121,15 @@ export async function receiveInvoicePayment(data: {
     if (invoiceRow.status === "void" || invoiceRow.status === "paid") {
       throw new Error(`Cannot receive payment for invoice with status: ${invoiceRow.status}`);
     }
+    // Over-settlement is rejected, not clamped: silently capping balance_due at
+    // zero while payment_applications records the excess would over-credit AR
+    // in the GL relative to the subledger. Excess belongs in a separate
+    // unallocated receipt (advance), which this path doesn't model.
+    if (alloc.settledAmount > Number(invoiceRow.balance_due) + 0.01) {
+      throw new Error(
+        `Settlement ${alloc.settledAmount} exceeds open balance ${invoiceRow.balance_due} on ${invoiceRow.invoice_number}`,
+      );
+    }
 
     const newBalanceDue = Number(invoiceRow.balance_due) - alloc.settledAmount;
     const newStatus = newBalanceDue <= 0.01 ? "paid" : "partially_paid";
@@ -1142,8 +1175,10 @@ export async function receiveInvoicePayment(data: {
       values (${randomUUID()}, ${data.tenantSlug}, ${paymentId}, ${alloc.invoiceId}, ${alloc.settledAmount}, now())
     `;
     try {
-      const { markSchedulePaid } = await import("./credit-control");
-      await markSchedulePaid(data.tenantSlug, alloc.invoiceId, alloc.settledAmount);
+      await tryBlock(async () => {
+        const { markSchedulePaid } = await import("./credit-control");
+        await markSchedulePaid(data.tenantSlug, alloc.invoiceId, alloc.settledAmount);
+      });
     } catch (err) {
       console.error("Failed to update invoice payment schedule:", err);
     }
@@ -1225,6 +1260,7 @@ export async function receiveInvoicePayment(data: {
     });
   } catch (err) {
     console.error("Failed to create journal entry for AR payment:", err);
+    throw err; // roll the payment back — a paid invoice with no JE is worse than a failed receipt
   }
 
   try {

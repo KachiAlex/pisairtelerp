@@ -827,6 +827,22 @@ registerGatedAction<Record<string, any>>("vendor_merge", {
     }),
 });
 
+/** GL account (ledger) merge — rewrites every line-level account reference
+ *  to the target code/id, folds account_balances, deactivates the source.
+ *  Irreversible → always gated. */
+registerGatedAction<Record<string, any>>("account_merge", {
+  domain: "master_data",
+  mode: "block",
+  always: true,
+  amount: () => 0,
+  describe: (p) => `Merge GL account ${p.sourceId} -> ${p.targetId}`,
+  run: async (tenantSlug, p, ctx) =>
+    (await import("./merge")).mergeAccount({
+      tenantSlug, sourceId: p.sourceId, targetId: p.targetId,
+      createdBy: ctx.decidedBy ?? ctx.requestedBy,
+    }),
+});
+
 /** Intercompany mirror posting — Dr 1250 in the owed entity, Cr 2150 in the
  *  owing entity, atomically. Opt-in treasury control: ungated unless a
  *  treasury band or action-scoped rule exists; the approval lands in the

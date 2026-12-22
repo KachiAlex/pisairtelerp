@@ -657,40 +657,102 @@ export async function updateTenantProfile(tenantSlug: string, input: ProfileInpu
   );
 }
 
-const COA_SEED: Array<{ code: string; name: string; type: string }> = [
-  { code: "1040", name: "Petty Cash / Imprest", type: "asset" },
-  { code: "1100", name: "Bank Account", type: "asset" },
-  { code: "1110", name: "Cash", type: "asset" },
-  { code: "1120", name: "Corporate Card", type: "liability" },
-  { code: "1200", name: "Accounts Receivable", type: "asset" },
-  { code: "1210", name: "Staff Advances", type: "asset" },
-  { code: "1250", name: "Intercompany Receivable", type: "asset" },
-  { code: "1300", name: "Work In Progress", type: "asset" },
-  { code: "1400", name: "Finished Goods Inventory", type: "asset" },
-  { code: "1500", name: "Raw Materials Inventory", type: "asset" },
-  { code: "1600", name: "Prepaid Expenses", type: "asset" },
-  { code: "2100", name: "Accounts Payable", type: "liability" },
-  { code: "2150", name: "Intercompany Payable", type: "liability" },
-  { code: "2200", name: "VAT Input Tax", type: "asset" },
-  { code: "2205", name: "VAT Output Tax", type: "liability" },
-  { code: "2210", name: "Withholding Tax Payable", type: "liability" },
-  { code: "2300", name: "Payroll Payable", type: "liability" },
-  { code: "2310", name: "Payroll Deductions Payable", type: "liability" },
-  { code: "2320", name: "PAYE Tax Payable", type: "liability" },
-  { code: "2330", name: "Pension Contributions Payable", type: "liability" },
-  { code: "2340", name: "NHF Contributions Payable", type: "liability" },
-  { code: "3100", name: "Retained Earnings", type: "equity" },
-  { code: "4000", name: "Sales Revenue", type: "revenue" },
-  { code: "4100", name: "Service Revenue", type: "revenue" },
-  { code: "4500", name: "Interest Income", type: "revenue" },
-  { code: "4600", name: "Dunning & Fee Income", type: "revenue" },
-  { code: "4900", name: "Sales Returns & Allowances", type: "revenue" },
-  { code: "5000", name: "Cost of Goods Sold", type: "expense" },
-  { code: "6100", name: "General Expenses", type: "expense" },
-  { code: "6200", name: "Material Variance", type: "expense" },
-  { code: "6300", name: "Salaries & Wages", type: "expense" },
-  { code: "6810", name: "Bank Charges & Fees", type: "expense" },
-  { code: "7700", name: "Realized Exchange Gain/Loss", type: "expense" },
+/**
+ * Default chart — patterned on the ERPNext standard CoA (and the live
+ * Diva Cakes instance): five root groups, range sub-groups, leaf accounts
+ * carrying ERPNext-style `subType` semantics (Bank/Cash/Receivable/Payable/
+ * Stock/Tax/COGS/…). `account_type` stays the uppercase ROOT type — reports
+ * bucket on it; `sub_type` is the semantic classification ERPNext uses for
+ * account resolution and rollups. `parent` is the parent account's CODE
+ * (groups first so they exist before children reference them).
+ */
+const COA_SEED: Array<{
+  code: string; name: string; type: string;
+  subType?: string; parent?: string; isGroup?: boolean;
+}> = [
+  // ── Root groups (ERPNext: Application of Funds / Liabilities / Equity / Income / Expenses)
+  { code: "1", name: "Application of Funds (Assets)", type: "asset", isGroup: true },
+  { code: "2", name: "Liabilities", type: "liability", isGroup: true },
+  { code: "3", name: "Equity", type: "equity", isGroup: true },
+  { code: "4", name: "Income", type: "revenue", isGroup: true },
+  { code: "5", name: "Expenses", type: "expense", isGroup: true },
+
+  // ── Asset sub-groups
+  { code: "1050", name: "Current Assets", type: "asset", parent: "1", isGroup: true },
+  { code: "1650", name: "Non-Current Assets", type: "asset", parent: "1", isGroup: true },
+
+  // ── Current assets
+  { code: "1040", name: "Petty Cash / Imprest", type: "asset", subType: "Cash", parent: "1050" },
+  { code: "1100", name: "Bank Account", type: "asset", subType: "Bank", parent: "1050" },
+  { code: "1110", name: "Cash", type: "asset", subType: "Cash", parent: "1050" },
+  { code: "1200", name: "Accounts Receivable", type: "asset", subType: "Receivable", parent: "1050" },
+  { code: "1210", name: "Staff Advances", type: "asset", parent: "1050" },
+  { code: "1250", name: "Intercompany Receivable", type: "asset", parent: "1050" },
+  { code: "1300", name: "Work In Progress", type: "asset", subType: "Stock", parent: "1050" },
+  { code: "1400", name: "Finished Goods Inventory", type: "asset", subType: "Stock", parent: "1050" },
+  { code: "1500", name: "Raw Materials Inventory", type: "asset", subType: "Stock", parent: "1050" },
+  { code: "1600", name: "Prepaid Expenses", type: "asset", parent: "1050" },
+  { code: "1800", name: "Deferred Expense", type: "asset", parent: "1050" },
+  // NB: VAT input sits in the 2xxx code range for historical reasons but is
+  // an asset (claimable tax) — it hangs under Current Assets.
+  { code: "2200", name: "VAT Input Tax", type: "asset", subType: "Tax", parent: "1050" },
+
+  // ── Non-current assets
+  { code: "1520", name: "Fixed Assets", type: "asset", subType: "Fixed Asset", parent: "1650" },
+  { code: "1700", name: "Accumulated Depreciation", type: "asset", subType: "Accumulated Depreciation", parent: "1650" },
+  { code: "1750", name: "Capital Work In Progress", type: "asset", subType: "Capital Work in Progress", parent: "1650" },
+
+  // ── Liability sub-groups
+  { code: "2050", name: "Current Liabilities", type: "liability", parent: "2", isGroup: true },
+
+  // ── Current liabilities
+  { code: "1120", name: "Corporate Card", type: "liability", parent: "2050" },
+  { code: "2100", name: "Accounts Payable", type: "liability", subType: "Payable", parent: "2050" },
+  { code: "2150", name: "Intercompany Payable", type: "liability", parent: "2050" },
+  { code: "2205", name: "VAT Output Tax", type: "liability", subType: "Tax", parent: "2050" },
+  { code: "2210", name: "Withholding Tax Payable", type: "liability", subType: "Tax", parent: "2050" },
+  { code: "2300", name: "Payroll Payable", type: "liability", parent: "2050" },
+  { code: "2310", name: "Payroll Deductions Payable", type: "liability", parent: "2050" },
+  { code: "2320", name: "PAYE Tax Payable", type: "liability", subType: "Tax", parent: "2050" },
+  { code: "2330", name: "Pension Contributions Payable", type: "liability", parent: "2050" },
+  { code: "2340", name: "NHF Contributions Payable", type: "liability", parent: "2050" },
+  { code: "2350", name: "Loyalty Points Liability", type: "liability", parent: "2050" },
+  { code: "2400", name: "Deferred Revenue", type: "liability", parent: "2050" },
+  { code: "2410", name: "Goods Received Not Invoiced", type: "liability", subType: "Stock Received But Not Billed", parent: "2050" },
+
+  // ── Equity (ERPNext: share capital + reserves + retained earnings + temporary opening)
+  { code: "3000", name: "Share Capital", type: "equity", parent: "3" },
+  { code: "3100", name: "Retained Earnings", type: "equity", parent: "3" },
+  { code: "3200", name: "Revaluation Reserve", type: "equity", parent: "3" },
+  { code: "3300", name: "Temporary Opening", type: "equity", subType: "Temporary", parent: "3" },
+
+  // ── Income groups
+  { code: "4050", name: "Revenue", type: "revenue", parent: "4", isGroup: true },
+  { code: "4950", name: "Contra Revenue", type: "revenue", parent: "4", isGroup: true },
+
+  { code: "4000", name: "Sales Revenue", type: "revenue", subType: "Income Account", parent: "4050" },
+  { code: "4100", name: "Service Revenue", type: "revenue", subType: "Income Account", parent: "4050" },
+  { code: "4500", name: "Interest Income", type: "revenue", subType: "Income Account", parent: "4050" },
+  { code: "4600", name: "Dunning & Fee Income", type: "revenue", subType: "Income Account", parent: "4050" },
+  { code: "4700", name: "POS Overage", type: "revenue", subType: "Income Account", parent: "4050" },
+  { code: "4900", name: "Sales Returns & Allowances", type: "revenue", subType: "Income Account", parent: "4950" },
+
+  // ── Expense groups
+  { code: "5050", name: "Direct Expenses (Cost of Goods Sold)", type: "expense", parent: "5", isGroup: true },
+  { code: "5150", name: "Operating & Administrative Expenses", type: "expense", parent: "5", isGroup: true },
+  { code: "7050", name: "Other Gains & Losses", type: "expense", parent: "5", isGroup: true },
+
+  { code: "5000", name: "Cost of Goods Sold", type: "expense", subType: "Cost of Goods Sold", parent: "5050" },
+  { code: "6200", name: "Material Variance", type: "expense", subType: "Stock Adjustment", parent: "5050" },
+  { code: "6100", name: "General Expenses", type: "expense", subType: "Expense Account", parent: "5150" },
+  { code: "6210", name: "POS Shortage", type: "expense", subType: "Expense Account", parent: "5150" },
+  { code: "6300", name: "Salaries & Wages", type: "expense", subType: "Expense Account", parent: "5150" },
+  { code: "6400", name: "Depreciation Expense", type: "expense", subType: "Depreciation", parent: "5150" },
+  { code: "6450", name: "Repairs & Maintenance", type: "expense", subType: "Expense Account", parent: "5150" },
+  { code: "6810", name: "Bank Charges & Fees", type: "expense", subType: "Expense Account", parent: "5150" },
+  { code: "6830", name: "Loyalty Discount Expense", type: "expense", subType: "Expense Account", parent: "5150" },
+  { code: "7600", name: "Gain/Loss on Asset Disposal", type: "expense", parent: "7050" },
+  { code: "7700", name: "Realized Exchange Gain/Loss", type: "expense", subType: "Exchange Gain/Loss", parent: "7050" },
 ];
 
 /**
@@ -713,17 +775,36 @@ export async function seedChartOfAccounts(tenantSlug: string): Promise<{ inserte
     );
     if (Number(exists[0]?.n ?? 0) > 0) {
       skipped++;
+      // Backfill the ERPNext-style classification on rows that predate it
+      // (auto-provisioned globals or earlier seeds) — never overwrite values a
+      // tenant already set.
+      if (a.parent || a.subType || a.isGroup) {
+        await db.query(
+          `update chart_of_accounts
+           set sub_type = coalesce(sub_type, $3),
+               parent_account_id = coalesce(parent_account_id, $4),
+               metadata = case when $5 then coalesce(metadata,'{}'::jsonb) || '{"isGroup":true}'::jsonb else metadata end
+           where coalesce(code, account_code) = $1 and (tenant_slug = $2 or tenant_slug is null)`,
+          [a.code, tenantSlug, a.subType ?? null, a.parent ?? null, a.isGroup === true],
+        );
+      }
       continue;
     }
     const accountType = a.type === "revenue" ? "INCOME" : a.type.toUpperCase();
     const { rowCount } = await db.query(
       `insert into chart_of_accounts (
          id, tenant_slug, code, name, type,
-         account_code, account_name, account_type,
-         currency, is_active, is_system_account, created_at, updated_at
-       ) values ($1, $2, $3, $4, $5, $3, $4, $6, $7, true, false, now(), now())
+         account_code, account_name, account_type, sub_type,
+         parent_account_id, metadata,
+         currency, is_active, is_system_account, allow_manual_posting, created_at, updated_at
+       ) values ($1, $2, $3, $4, $5, $3, $4, $6, $7, $8, $9, $10, true, false, $11, now(), now())
        on conflict do nothing`,
-      [randomUUID(), tenantSlug, a.code, a.name, a.type, accountType, currency]
+      [
+        randomUUID(), tenantSlug, a.code, a.name, a.type, accountType,
+        a.subType ?? null, a.parent ?? null,
+        a.isGroup ? JSON.stringify({ isGroup: true }) : null,
+        currency, a.isGroup ? false : true,
+      ]
     );
     if (rowCount > 0) inserted++;
     else skipped++;

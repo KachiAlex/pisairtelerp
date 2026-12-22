@@ -77,6 +77,7 @@ await tryBlock(async () => {
     console.warn("Payment tables not found, ensure migration has run");
   }
   await sql`alter table vendor_payments add column if not exists approval_id text`;
+  await sql`alter table vendor_payments add column if not exists journal_entry_id uuid`;
 }
 
 function normalizePayment(record: VendorPaymentRecord, applications: PaymentApplicationRecord[]): VendorPayment {
@@ -310,12 +311,18 @@ export async function createVendorPayment(payload: {
   const payment = normalizePayment(record, applications);
 
   if (!gated) {
-    // Create accounting journal entry
+    // Create accounting journal entry — written back so a silent posting
+    // failure is detectable (journal_entry_id IS NULL) and approval replay
+    // dedup works.
     try {
-      await createPaymentJournalEntry(id, payment);
+      const je = await createPaymentJournalEntry(id, payment);
+      if (je?.id) {
+        await sql`update vendor_payments set journal_entry_id = ${je.id} where id = ${id}`;
+      }
     } catch (accountingError) {
       console.error("Failed to create journal entry for payment:", accountingError);
-      // Don't fail the payment creation if accounting fails
+      // Don't fail the payment creation if accounting fails — the ledger
+      // integrity report flags posted payments with no journal_entry_id.
     }
   } else {
     try {
@@ -524,10 +531,16 @@ export async function applyPaymentToBill(paymentId: string, billId: string, appl
     where id = ${paymentId} ${tenantSlug ? sql`and tenant_slug = ${tenantSlug}` : sql``}
   `;
 
-  // Update bill balance
+  // Update bill balance + status (mirror the createVendorPayment path —
+  // without this a fully-paid bill stays 'open' forever).
   await sql`
     update bills 
     set balance_due = balance_due - ${appliedAmount},
+        status = case
+          when balance_due - ${appliedAmount} <= 0.005 then 'paid'
+          when balance_due - ${appliedAmount} < total then 'partially_paid'
+          else status
+        end,
         updated_at = now()
     where id = ${billId} ${tenantSlug ? sql`and tenant_slug = ${tenantSlug}` : sql``}
   `;

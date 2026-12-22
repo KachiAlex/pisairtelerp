@@ -417,13 +417,16 @@ export async function createPaymentJournalEntry(paymentId: string, payment: any)
     description: `Payment to Vendor - ${payment.paymentNumber} - ${payment.method}`
   });
 
-  // If there's unapplied amount, credit it to a prepaid expense or similar
+  // Unapplied portion stays on the AP account as a vendor advance (ERPNext
+  // payment-entry model) — AP nets open bills minus advances.
   if (payment.unappliedAmount > 0) {
     lines.push({
-      accountCode: DEFAULT_ACCOUNTS.PREPAID_EXPENSES.code,
+      accountCode: DEFAULT_ACCOUNTS.ACCOUNTS_PAYABLE.code,
       debitAmount: payment.unappliedAmount,
       creditAmount: 0,
-      description: `Prepayment to Vendor - ${payment.paymentNumber} - Unapplied Amount`
+      description: `Advance to Vendor - ${payment.paymentNumber} - Unapplied Amount`,
+      partyType: "vendor" as const,
+      partyId: payment.vendorId
     });
   }
 
@@ -538,9 +541,14 @@ export async function getChartOfAccounts(tenantSlug?: string): Promise<ChartOfAc
   return accounts.map((account) => {
     const rawType = (account.type ?? account.account_type ?? "").toLowerCase();
     return {
+      id: account.id,
       code: account.code ?? account.account_code,
       name: account.name ?? account.account_name,
       type: rawType === "income" ? "revenue" : rawType,
+      subType: account.sub_type ?? account.subtype ?? undefined,
+      parentCode: account.parent_account_id ?? undefined,
+      isGroup: account.metadata?.isGroup === true,
+      mergedInto: account.merged_into ?? undefined,
       isActive: account.is_active,
     };
   });

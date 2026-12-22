@@ -100,6 +100,7 @@ async function ensureBillTablesRun(sql = SQL) {
   await sql`alter table if exists bills add column if not exists wht_rate numeric(5,2)`;
   await sql`alter table if exists bills add column if not exists wht_amount numeric(18,2) not null default 0`;
   await sql`alter table if exists bills add column if not exists approval_id text`;
+  await sql`alter table if exists bills add column if not exists journal_entry_id uuid`;
   try {
 await tryBlock(async () => {
     await sql`select 1 from bills limit 1`;
@@ -422,12 +423,18 @@ export async function createBill(payload: {
   }
 
   if (!gated) {
-    // Create accounting journal entry
+    // Create accounting journal entry — the entry id is written back so a
+    // silent posting failure is detectable as journal_entry_id IS NULL on an
+    // open bill.
     try {
-      await createBillJournalEntry(id, bill);
+      const je = await createBillJournalEntry(id, bill);
+      if (je?.id) {
+        await sql`update bills set journal_entry_id = ${je.id} where id = ${id}`;
+      }
     } catch (accountingError) {
       console.error("Failed to create journal entry for bill:", accountingError);
-      // Don't fail the bill creation if accounting fails
+      // Don't fail the bill creation if accounting fails — the ledger
+      // integrity report flags open bills with no journal_entry_id.
     }
 
     // Statutory ledger: input VAT claimable + WHT withheld feed the tax returns

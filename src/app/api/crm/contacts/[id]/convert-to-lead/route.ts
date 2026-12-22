@@ -29,20 +29,19 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
   }
 
   try {
-    const contact = await getContact(params.id);
+    // Authenticate before touching the record — prevents a 404-vs-403 oracle
+    // for cross-tenant record IDs.
+    const guard = await requireCrmAuth(request, parsed.data.tenantSlug);
+    if (!guard.ok) return guard.response;
+    const auth = guard.auth;
+
+    const contact = await getContact(params.id, parsed.data.tenantSlug);
     if (!contact) {
       return NextResponse.json({ error: "Contact not found" }, { status: 404 });
-    }
-    if (contact.tenantSlug !== parsed.data.tenantSlug) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
     }
     if (contact.status === "Converted to Lead") {
       return NextResponse.json({ error: "Contact has already been converted to a lead" }, { status: 409 });
     }
-
-    const guard = await requireCrmAuth(request, parsed.data.tenantSlug);
-    if (!guard.ok) return guard.response;
-    const auth = guard.auth;
 
     const lead = await insertLead({
       tenantSlug: parsed.data.tenantSlug,

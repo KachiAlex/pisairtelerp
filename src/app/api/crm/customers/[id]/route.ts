@@ -26,11 +26,8 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
 
-  const existing = await getCustomerById(id);
-  if (!existing || existing.tenant_slug !== parsed.data.tenantSlug) {
-    return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-  }
-
+  // Authenticate before touching the record — prevents a 404-vs-403 oracle
+  // for cross-tenant record IDs.
   const auth = await resolveCrmAuth(request);
   if (!auth) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -42,6 +39,11 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
   // modify them; restrict to admins and HODs.
   if (!auth.isAdmin && !auth.isHOD) {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+  }
+
+  const existing = await getCustomerById(id);
+  if (!existing || existing.tenant_slug !== parsed.data.tenantSlug) {
+    return NextResponse.json({ error: "Customer not found" }, { status: 404 });
   }
 
   try {
@@ -62,11 +64,7 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   const tenantSlug = url.searchParams.get("tenantSlug");
   if (!tenantSlug) return NextResponse.json({ error: "tenantSlug required" }, { status: 400 });
 
-  const existing = await getCustomerById(id);
-  if (!existing || existing.tenant_slug !== tenantSlug) {
-    return NextResponse.json({ error: "Customer not found" }, { status: 404 });
-  }
-
+  // Authenticate before touching the record — prevents a 404-vs-403 oracle.
   const auth = await resolveCrmAuth(request);
   if (!auth) {
     return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
@@ -76,6 +74,11 @@ export async function DELETE(request: NextRequest, context: { params: Promise<{ 
   }
   if (!auth.isAdmin && !auth.isHOD) {
     return NextResponse.json({ error: "Insufficient permissions" }, { status: 403 });
+  }
+
+  const existing = await getCustomerById(id);
+  if (!existing || existing.tenant_slug !== tenantSlug) {
+    return NextResponse.json({ error: "Customer not found" }, { status: 404 });
   }
 
   try {

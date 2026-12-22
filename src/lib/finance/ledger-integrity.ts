@@ -172,7 +172,7 @@ export async function glVsSubledgerComparison(input: { tenantSlug: string }) {
      from finance_payments p
      left join (select payment_id, sum(amount) total from payment_applications group by payment_id) applied
        on applied.payment_id = p.id
-     where p.tenant_slug = $1`,
+     where p.tenant_slug = $1 and p.journal_entry_id is not null`,
     [t],
   );
   const { rows: ap } = await db.query(
@@ -182,12 +182,15 @@ export async function glVsSubledgerComparison(input: { tenantSlug: string }) {
   );
   const { rows: vap } = await db.query(
     `select coalesce(sum(unapplied_amount),0) unapplied
-     from vendor_payments where tenant_slug = $1`,
+     from vendor_payments
+     where tenant_slug = $1 and coalesce(status,'') not in ('pending_approval','cancelled','void')`,
     [t],
   );
 
+  // AR expected = open invoices − unallocated receipts (customer credit/advances)
+  // AP expected = open bills − unapplied payments (vendor advances debit AP)
   const arLedger = Number((ar as any[])[0]?.open_invoices ?? 0) - Number((unalloc as any[])[0]?.unallocated ?? 0);
-  const apLedger = Number((ap as any[])[0]?.open_bills ?? 0) + Number((vap as any[])[0]?.unapplied ?? 0);
+  const apLedger = Number((ap as any[])[0]?.open_bills ?? 0) - Number((vap as any[])[0]?.unapplied ?? 0);
 
   return {
     receivable: {

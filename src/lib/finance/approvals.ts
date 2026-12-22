@@ -1342,7 +1342,10 @@ async function applyBillOutcome(
     const { createBillJournalEntry } = await import("./accounting");
     const normalized = await getBill(billId, tenantSlug);
     if (normalized && !bill.journal_entry_id) {
-      await createBillJournalEntry(billId, normalized);
+      const je = await createBillJournalEntry(billId, normalized);
+      if (je?.id) {
+        await db.query(`update bills set journal_entry_id = $1 where id = $2`, [je.id, billId]);
+      }
     }
   } catch (err) {
     console.error("Bill approval GL posting failed:", err);
@@ -1414,7 +1417,10 @@ async function applyVendorPaymentOutcome(
     const { createPaymentJournalEntry } = await import("./accounting");
     const normalized = await getVendorPayment(paymentId, tenantSlug);
     if (normalized && !payment.journal_entry_id) {
-      await createPaymentJournalEntry(paymentId, normalized);
+      const je = await createPaymentJournalEntry(paymentId, normalized);
+      if (je?.id) {
+        await db.query(`update vendor_payments set journal_entry_id = $1 where id = $2`, [je.id, paymentId]);
+      }
     }
   } catch (err) {
     console.error("Vendor payment approval GL posting failed:", err);

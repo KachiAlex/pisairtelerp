@@ -79,10 +79,16 @@ export async function PATCH(request: NextRequest, context: { params: Promise<{ i
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string }> }) {
   const params = await context.params;
   try {
-    const lead = await getLead(params.id);
-    if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
-    const guard = await requireCrmAuth(request, (lead as any).tenantSlug);
+    // Authenticate before touching the record — prevents a 404-vs-403 oracle
+    // for cross-tenant record IDs.
+    const auth0 = await resolveCrmAuth(request);
+    if (!auth0) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 });
+    }
+    const guard = await requireCrmAuth(request, auth0.session.tenantSlug);
     if (!guard.ok) return guard.response;
+    const lead = await getLead(params.id, auth0.session.tenantSlug);
+    if (!lead) return NextResponse.json({ error: "Lead not found" }, { status: 404 });
 
     // Record scope: the list endpoints clamp to assigned/created records —
     // direct-ID reads must not bypass that. mine → own only; team → records

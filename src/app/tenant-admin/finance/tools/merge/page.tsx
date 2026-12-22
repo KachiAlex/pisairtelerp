@@ -3,10 +3,10 @@
 import React, { useEffect, useState } from 'react';
 import { GitMerge } from 'lucide-react';
 
-type Doc = { id: string; name: string; code?: string; customer_code?: string; merged_into?: string };
+type Doc = { id: string; name: string; code?: string; customer_code?: string; merged_into?: string; mergedInto?: string; isGroup?: boolean };
 
 export default function MergeDocumentsPage() {
-  const [docType, setDocType] = useState<'customer' | 'vendor'>('customer');
+  const [docType, setDocType] = useState<'customer' | 'vendor' | 'account'>('customer');
   const [options, setOptions] = useState<Doc[]>([]);
   const [sourceId, setSourceId] = useState('');
   const [targetId, setTargetId] = useState('');
@@ -16,9 +16,13 @@ export default function MergeDocumentsPage() {
   const [error, setError] = useState<string | null>(null);
 
   async function loadOptions() {
-    const url = docType === 'customer' ? '/api/finance/customers' : '/api/finance/vendors';
+    const url =
+      docType === 'customer' ? '/api/finance/customers' :
+      docType === 'vendor' ? '/api/finance/vendors' :
+      '/api/finance/chart-of-accounts?limit=500';
     const d = await fetch(url).then((r) => r.json()).catch(() => ({}));
-    setOptions((d.customers ?? d.vendors ?? d.data ?? []).filter((x: Doc) => !x.merged_into));
+    const rows: Doc[] = d.customers ?? d.vendors ?? d.data ?? [];
+    setOptions(rows.filter((x) => !(x.merged_into ?? x.mergedInto) && !x.isGroup));
     setSourceId('');
     setTargetId('');
   }
@@ -62,19 +66,20 @@ export default function MergeDocumentsPage() {
       <div>
         <h1 className="text-2xl font-bold text-theme-text-primary">Merge Documents</h1>
         <p className="text-sm text-theme-text-secondary">
-          Consolidate a duplicate customer or vendor into the real record — every invoice,
-          order, payment and contact moves to the target. The source is kept as history,
-          marked merged. This always requires approval before it runs.
+          Consolidate a duplicate customer, vendor or GL account into the real record —
+          every invoice, order, payment, contact and journal line moves to the target.
+          The source is kept as history, marked merged. This always requires approval
+          before it runs.
         </p>
       </div>
 
       <div className="border border-theme-border rounded-lg p-5 space-y-4">
         <div className="flex gap-2">
-          {(['customer', 'vendor'] as const).map((t) => (
+          {(['customer', 'vendor', 'account'] as const).map((t) => (
             <button
               key={t} onClick={() => setDocType(t)}
               className={`px-3 py-1.5 rounded-lg text-sm ${docType === t ? 'bg-purple-600 text-white' : 'border border-theme-border text-theme-text-primary'}`}
-            >{t === 'customer' ? 'Customers' : 'Vendors'}</button>
+            >{t === 'customer' ? 'Customers' : t === 'vendor' ? 'Vendors' : 'GL Accounts'}</button>
           ))}
         </div>
 

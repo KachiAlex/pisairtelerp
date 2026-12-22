@@ -8,7 +8,7 @@ import { gateOrRun } from "@/lib/finance/gated-actions";
 import { sql as SQL } from "@/lib/sql-client";
 
 const postSchema = z.object({
-  docType: z.enum(["customer", "vendor"]),
+  docType: z.enum(["customer", "vendor", "account"]),
   sourceId: z.string().min(1),
   targetId: z.string().min(1),
 });
@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
   try {
     const gated = await gateOrRun(
       context.tenantSlug,
-      docType === "customer" ? "customer_merge" : "vendor_merge",
+      `${docType}_merge`,
       { sourceId, targetId },
       { requestedBy: context.userId ?? "unknown" }
     );

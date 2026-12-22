@@ -377,6 +377,9 @@ await tryBlock(async () => {
     await sql`create index if not exists payment_applications_payment_idx on payment_applications (payment_id)`;
     await sql`create index if not exists payment_applications_invoice_idx on payment_applications (invoice_id)`;
 
+    // Account-merge trail — postings on a merged account redirect to its target.
+    await sql`alter table if exists chart_of_accounts add column if not exists merged_into text`;
+
     // Branch master (canonical schema: 20261102_tenant_branches.sql)
     await sql`create table if not exists tenant_branches (
       id text primary key,
@@ -437,7 +440,9 @@ async function ensureGLAccount(
 ): Promise<ResolvedAccount> {
   const found = await q(
     `select id, coalesce(code, account_code) as code, coalesce(name, account_name) as name,
-            coalesce(lower(type), lower(account_type)) as type
+            coalesce(lower(type), lower(account_type)) as type,
+            coalesce(metadata->>'isGroup', 'false') as is_group,
+            merged_into
      from chart_of_accounts
      where coalesce(code, account_code) = $1
        and (tenant_slug = $2 or tenant_slug is null)
@@ -446,6 +451,29 @@ async function ensureGLAccount(
     [code, tenantSlug]
   );
   if (found.length) {
+    // Merged accounts redirect to their merge target — stale references
+    // (old mappings, bookmarks) resolve to the canonical account instead of
+    // posting to a dead account.
+    if (found[0].merged_into) {
+      const redirect = await q(
+        `select id, coalesce(code, account_code) as code, coalesce(name, account_name) as name,
+                coalesce(lower(type), lower(account_type)) as type
+         from chart_of_accounts where id = $1 limit 1`,
+        [found[0].merged_into]
+      );
+      if (redirect.length) {
+        return {
+          id: redirect[0].id,
+          code: redirect[0].code,
+          name: redirect[0].name,
+          type: redirect[0].type === "income" ? "revenue" : redirect[0].type,
+        };
+      }
+    }
+    // Group accounts are roll-up nodes only (ERPNext is_group) — no direct posting.
+    if (found[0].is_group === "true") {
+      throw new Error(`Cannot post to group account ${code} — post to a child account`);
+    }
     return {
       id: found[0].id,
       code: found[0].code,
@@ -499,11 +527,34 @@ async function resolveAccounts(
     if (line.accountId) {
       const rows = await q(
         `select id, coalesce(code, account_code) as code, coalesce(name, account_name) as name,
-                coalesce(lower(type), lower(account_type)) as type
+                coalesce(lower(type), lower(account_type)) as type,
+                coalesce(metadata->>'isGroup', 'false') as is_group,
+                merged_into
          from chart_of_accounts where id::text = $1 limit 1`,
         [line.accountId]
       );
       if (rows.length) {
+        // Merged accounts redirect to their merge target.
+        if (rows[0].merged_into) {
+          const redirect = await q(
+            `select id, coalesce(code, account_code) as code, coalesce(name, account_name) as name,
+                    coalesce(lower(type), lower(account_type)) as type
+             from chart_of_accounts where id = $1 limit 1`,
+            [rows[0].merged_into]
+          );
+          if (redirect.length) {
+            map.set(i, {
+              id: redirect[0].id,
+              code: redirect[0].code,
+              name: redirect[0].name,
+              type: redirect[0].type === "income" ? "revenue" : redirect[0].type,
+            });
+            continue;
+          }
+        }
+        if (rows[0].is_group === "true") {
+          throw new Error(`Cannot post to group account ${rows[0].code} — post to a child account`);
+        }
         map.set(i, {
           id: rows[0].id,
           code: rows[0].code,
@@ -852,7 +903,8 @@ async function updateAccountBalance(
 export async function reverseGLEntry(
   entryId: string,
   reason: string,
-  userId?: string
+  userId?: string,
+  entryDate?: string | Date
 ): Promise<GLEntryResult> {
   await ensureGLTables();
 
@@ -875,7 +927,7 @@ export async function reverseGLEntry(
 
   const reversal = await postGLEntry({
     tenantSlug: original.tenant_slug,
-    entryDate: new Date(),
+    entryDate: entryDate ?? new Date(),
     journalType: "REVERSING",
     referenceType: original.reference_type ?? "reversal",
     referenceId: entryId,
@@ -1034,8 +1086,8 @@ export async function closeFiscalPeriod(
       )).rows;
       if (existing.length) {
         await db.query(
-          `update account_balances set opening_balance = $3, last_updated = now() where id = $1`,
-          [existing[0].id, nextPeriod.id, b.net]
+          `update account_balances set opening_balance = $2, last_updated = now() where id = $1`,
+          [existing[0].id, b.net]
         );
       } else {
         await db.query(

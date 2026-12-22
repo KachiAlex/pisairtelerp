@@ -147,6 +147,8 @@ export type FinanceInvoice = {
   tags?: string[];
   lineItems: FinanceInvoiceLine[];
   metadata?: Record<string, unknown> | null;
+  /** JE backing this invoice once issued — lets callers detect a failed GL post. */
+  journalEntryId?: string | null;
   createdAt: string;
   updatedAt: string;
 };

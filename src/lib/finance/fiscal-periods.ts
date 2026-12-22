@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { sql as SQL, SqlClient } from "../sql-client";
+import { db, sql as SQL, SqlClient } from "../sql-client";
 import { ensureOnce } from "@/lib/ensure-once";
 
 export interface FiscalPeriod {
@@ -96,21 +96,9 @@ export async function getFiscalPeriod(id: string, tenantSlug: string): Promise<F
   return row ? normalizeFiscalPeriod(row) : null;
 }
 
-export async function closeFiscalPeriod(id: string, tenantSlug: string, closedBy: string, notes?: string): Promise<FiscalPeriod | null> {
-  const sql = SQL;
-  await ensureFiscalPeriodTables(sql);
-
-  const [row] = (await sql`
-    update fiscal_periods
-    set status = 'closed', closed_at = now(), closed_by = ${closedBy},
-        notes = coalesce(notes || chr(10), '') || coalesce(${notes ?? null}, ''),
-        updated_at = now()
-    where id = ${id} and tenant_slug = ${tenantSlug} and status = 'open'
-    returning *
-  `) as any[];
-
-  return row ? normalizeFiscalPeriod(row) : null;
-}
+// NOTE: there is deliberately no closeFiscalPeriod here. Closing a period is
+// an accounting event (closing JE → retained earnings, balance carryforward,
+// approval gate) — it lives in gl.ts and runs via gateOrRun('period_close').
 
 export async function lockFiscalPeriod(id: string, tenantSlug: string): Promise<FiscalPeriod | null> {
   const sql = SQL;
@@ -132,10 +120,29 @@ export async function reopenFiscalPeriod(id: string, tenantSlug: string): Promis
 
   const [row] = (await sql`
     update fiscal_periods
-    set status = 'open', closed_at = null, closed_by = null, updated_at = now()
+    set status = 'open', closed_at = null, closed_by = null,
+        allow_posting = true, locked_at = null, locked_by = null,
+        updated_at = now()
     where id = ${id} and tenant_slug = ${tenantSlug} and status != 'locked'
     returning *
   `) as any[];
+
+  // Reverse any closing JEs for this period, dated at the period end so the
+  // reversal lands inside the reopened period and restores its P&L (ERPNext
+  // cancels the Period Closing Voucher on reopen). A later re-close recomputes
+  // correctly — prior close+reversal pairs cancel out in the sweep window.
+  if (row) {
+    const closing = (await db.query<any>(
+      `select id from journal_entries
+       where tenant_slug = $1 and reference_type = 'period_close' and reference_id = $2
+         and status = 'posted' and is_reversing is not true`,
+      [tenantSlug, id],
+    )).rows;
+    for (const je of closing) {
+      const { reverseGLEntry } = await import("./gl");
+      await reverseGLEntry(je.id, `Period ${row.name ?? id} reopened`, "system", row.end_date);
+    }
+  }
 
   return row ? normalizeFiscalPeriod(row) : null;
 }

@@ -38,16 +38,17 @@ tools (repost, merge, ledger health), equity (share types, transfers, ledger),
 sales-partner commissions, invoice-side loyalty, bank clearance, cheque print
 templates, process-run audit logs, tax packs.
 
-Remaining edge gaps (low value):
-- ❌ `party_link` (bidirectional party-to-party linking for internal
-  trade — customer that is also a supplier)
-- ❌ `bank_reconciliation_tool` UI (manual match screen — we have rule-based
-  auto-match; manual drag-match UI not built)
+Remaining edge gaps (low value) — verified Dec 2026:
+- ✅ `party_link` — shipped: `edge.ts` (`createPartyLink`/`listPartyLinks`) + `/api/finance/edge`
+- ✅ `bank_reconciliation_tool` manual match — shipped: `matchStatementLine` +
+  `/tenant-admin/bank-reconciliation` Match UI; clearance marking in
+  `/tenant-admin/finance/tools` (Clearance tab)
 - ❌ `cashier_closing` doctype (ours is POS shift close — equivalent)
-- ❌ `advance_taxes_and_charges` (taxes on payment-entry advances)
-- ❌ `exchange_rate_revaluation` JE generation (rates stored; no reval tool)
-- ❌ `bisect_accounting_statements` (ledger-health bisect tool; our
-  integrity checker covers the substance)
+- ✅ `advance_taxes_and_charges` — shipped: `edge.ts` (`addAdvanceTax`) + `/api/finance/edge`
+- ✅ `exchange_rate_revaluation` — shipped: `revalueOpenBalances`/`reverseRevaluation`
+  in `currency.ts` + `/api/finance/revaluation` + Period-end → FX revaluation tab
+- ✅ `bisect_accounting_statements` — shipped: `lib/finance/bisect.ts`
+- ❌ `pos_opening_entry` as separate doc — covered by POS shift open
 
 ---
 
