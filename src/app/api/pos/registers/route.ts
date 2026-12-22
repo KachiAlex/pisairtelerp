@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
-import { listRegisters, createRegister, setRegisterActive } from "@/lib/pos/registers";
+import { listRegisters, createRegister, setRegisterActive, updateRegister } from "@/lib/pos/registers";
 import { validateTenantContext } from "@/lib/tenant-admin/utils";
 import { requireModuleAccess } from "@/lib/api-auth";
 
@@ -18,6 +18,7 @@ const schema = z.object({
   code: z.string().min(1).max(20),
   name: z.string().min(1).max(120),
   warehouseId: z.string().optional(),
+  branchId: z.string().optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -43,6 +44,17 @@ export async function PATCH(request: NextRequest) {
   const context = validateTenantContext(request, "write");
   const body = await request.json();
   if (!body.id) return NextResponse.json({ error: "id is required" }, { status: 400 });
-  await setRegisterActive(context.tenantSlug, body.id, body.isActive !== false);
-  return NextResponse.json({ ok: true });
+  try {
+    if ("isActive" in body || Object.keys(body).length === 2) {
+      await setRegisterActive(context.tenantSlug, body.id, body.isActive !== false);
+    }
+    const register = await updateRegister(context.tenantSlug, body.id, {
+      name: body.name,
+      warehouseId: body.warehouseId,
+      branchId: body.branchId,
+    });
+    return NextResponse.json({ ok: true, register });
+  } catch (err: any) {
+    return NextResponse.json({ error: err.message }, { status: 400 });
+  }
 }

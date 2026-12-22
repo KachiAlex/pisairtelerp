@@ -441,12 +441,21 @@ export async function createPosSale(
 
     // Branch resolution: explicit input → register → warehouse's branch.
     // Tags the sale and its JEs for multi-store P&L (Venditium cost-center model).
+    // A register bound to a branch imposes it (ERPNext POS Profile → cost
+    // center): the operator cannot sell under a different branch.
+    if (register?.branchId && input.branchId && input.branchId !== register.branchId) {
+      throw new Error(`Register ${register.code} is bound to branch ${register.branchId} — cannot sell under ${input.branchId}`);
+    }
     const branchId = input.branchId
       ?? register?.branchId
       ?? (input.warehouseId
         ? ((await sql`select branch_id from inventory_warehouses where id = ${input.warehouseId} and tenant_slug = ${tenantSlug} limit 1`) as any[])[0]?.branch_id
         : null)
       ?? null;
+    // Branch-scoped users may only sell within their assigned branches
+    // (ERPNext User Permission on Cost Center).
+    const { assertUserBranchAllowed } = await import("../finance/branches");
+    await assertUserBranchAllowed(tenantSlug, input.createdBy ?? null, branchId);
     // Every sale gets a local invoice number (online too) — the dedup identity
     // for offline-first replay, matching Venditium's LOCAL-* convention.
     const localInvoiceNo = input.localInvoiceNo ?? `LOCAL-${regCode}-${String(receiptSeq).padStart(6, "0")}`;
@@ -551,7 +560,7 @@ export async function createPosSale(
         const postingKey = `pos_tender_${t.method}` as keyof typeof POSTING_KEYS;
         const tenderAccount = t.accountCode
           ?? (postingKey in POSTING_KEYS
-            ? await resolvePostingAccount(tenantSlug, postingKey)
+            ? await resolvePostingAccount(tenantSlug, postingKey, branchId)
             : TENDER_ACCOUNT[t.method])
           ?? GL_ACCOUNTS.CASH;
         jeLines.push({

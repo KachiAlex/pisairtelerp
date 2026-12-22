@@ -58,19 +58,48 @@ export async function listRegisters(tenantSlug: string, includeInactive = false)
 
 export async function createRegister(
   tenantSlug: string,
-  input: { code: string; name: string; warehouseId?: string }
+  input: { code: string; name: string; warehouseId?: string; branchId?: string }
 ): Promise<PosRegister> {
   const sql = SQL;
   await ensureRegisterTables(sql);
+  const branchId = await resolveRegisterBranch(tenantSlug, input.branchId);
   const id = `reg_${randomUUID().slice(0, 10)}`;
   const rows = (await sql`
-    insert into pos_registers (id, tenant_slug, code, name, warehouse_id)
-    values (${id}, ${tenantSlug}, ${input.code.trim().toUpperCase()}, ${input.name.trim()}, ${input.warehouseId ?? null})
+    insert into pos_registers (id, tenant_slug, code, name, warehouse_id, branch_id)
+    values (${id}, ${tenantSlug}, ${input.code.trim().toUpperCase()}, ${input.name.trim()}, ${input.warehouseId ?? null}, ${branchId})
     on conflict (tenant_slug, code) do nothing
     returning *
   `) as any[];
   if (!rows.length) throw new Error(`Register code "${input.code}" already exists`);
   return normalize(rows[0]);
+}
+
+/** Resolve a branch id/code to the canonical tenant_branches id (null passes). */
+async function resolveRegisterBranch(tenantSlug: string, ref?: string | null): Promise<string | null> {
+  if (!ref) return null;
+  const { getBranch } = await import("../finance/branches");
+  const branch = await getBranch(tenantSlug, ref);
+  if (!branch) throw new Error(`Unknown branch "${ref}"`);
+  return branch.id;
+}
+
+export async function updateRegister(
+  tenantSlug: string,
+  id: string,
+  input: { name?: string; warehouseId?: string | null; branchId?: string | null }
+): Promise<PosRegister | null> {
+  const sql = SQL;
+  await ensureRegisterTables(sql);
+  const branchId = "branchId" in input ? await resolveRegisterBranch(tenantSlug, input.branchId) : undefined;
+  const rows = (await sql`
+    update pos_registers set
+      name = coalesce(${input.name ?? null}, name),
+      warehouse_id = case when ${("warehouseId" in input)} then ${input.warehouseId ?? null} else warehouse_id end,
+      branch_id = case when ${branchId !== undefined} then ${branchId ?? null} else branch_id end
+    where id = ${id} and tenant_slug = ${tenantSlug}
+    returning *
+  `) as any[];
+  return rows[0] ? normalize(rows[0]) : null;
 }
 
 export async function setRegisterActive(tenantSlug: string, id: string, active: boolean): Promise<void> {

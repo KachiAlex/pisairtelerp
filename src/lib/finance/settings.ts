@@ -14,6 +14,10 @@ export interface FinanceSettings {
   autoExchangeRevaluation: boolean;
   /** Default payment terms in days applied to new invoices without terms. */
   defaultPaymentTermsDays: number;
+  /** ERPNext "cost center mandatory" — reject GL posts with no branch dimension. */
+  requireBranch: boolean;
+  /** JE numbers embed the document branch code: JV-<BRANCH>-<fy>-<seq>. */
+  branchJournalSeries: boolean;
   updatedAt: string;
 }
 
@@ -22,6 +26,8 @@ const DEFAULTS = {
   creditCheckMode: "block" as const,
   autoExchangeRevaluation: false,
   defaultPaymentTermsDays: 30,
+  requireBranch: false,
+  branchJournalSeries: false,
 };
 
 async function ensureTable() {
@@ -34,6 +40,8 @@ async function ensureTable() {
       default_payment_terms_days integer not null default 30,
       updated_at timestamptz not null default now()
     )`);
+  await db.query(`alter table if exists finance_settings add column if not exists require_branch boolean not null default false`);
+  await db.query(`alter table if exists finance_settings add column if not exists branch_journal_series boolean not null default false`);
 }
 
 export async function getFinanceSettings(tenantSlug: string): Promise<FinanceSettings> {
@@ -50,6 +58,8 @@ export async function getFinanceSettings(tenantSlug: string): Promise<FinanceSet
     creditCheckMode: r?.credit_check_mode ?? DEFAULTS.creditCheckMode,
     autoExchangeRevaluation: r?.auto_exchange_revaluation ?? DEFAULTS.autoExchangeRevaluation,
     defaultPaymentTermsDays: Number(r?.default_payment_terms_days ?? DEFAULTS.defaultPaymentTermsDays),
+    requireBranch: r?.require_branch ?? DEFAULTS.requireBranch,
+    branchJournalSeries: r?.branch_journal_series ?? DEFAULTS.branchJournalSeries,
     updatedAt: r?.updated_at ?? null,
   };
 }
@@ -64,13 +74,17 @@ export async function updateFinanceSettings(
   }
   await db.query(
     `insert into finance_settings (tenant_slug, accounts_frozen_until, credit_check_mode,
-                                   auto_exchange_revaluation, default_payment_terms_days)
-     values ($1, $2, coalesce($3, 'block'), coalesce($4, false), coalesce($5, 30))
+                                   auto_exchange_revaluation, default_payment_terms_days,
+                                   require_branch, branch_journal_series)
+     values ($1, $2, coalesce($3, 'block'), coalesce($4, false), coalesce($5, 30),
+             coalesce($7, false), coalesce($8, false))
      on conflict (tenant_slug) do update set
        accounts_frozen_until = case when $6 then $2 else finance_settings.accounts_frozen_until end,
        credit_check_mode = coalesce($3, finance_settings.credit_check_mode),
        auto_exchange_revaluation = coalesce($4, finance_settings.auto_exchange_revaluation),
        default_payment_terms_days = coalesce($5, finance_settings.default_payment_terms_days),
+       require_branch = coalesce($7, finance_settings.require_branch),
+       branch_journal_series = coalesce($8, finance_settings.branch_journal_series),
        updated_at = now()`,
     [
       tenantSlug,
@@ -80,6 +94,8 @@ export async function updateFinanceSettings(
       updates.defaultPaymentTermsDays ?? null,
       // $6 distinguishes "not provided" from an explicit null (unfreeze).
       "accountsFrozenUntil" in updates,
+      updates.requireBranch ?? null,
+      updates.branchJournalSeries ?? null,
     ],
   );
   return getFinanceSettings(tenantSlug);

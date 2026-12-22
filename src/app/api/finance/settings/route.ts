@@ -21,6 +21,8 @@ const updateSchema = z.object({
   creditCheckMode: z.enum(["block", "warn", "off"]).optional(),
   autoExchangeRevaluation: z.boolean().optional(),
   defaultPaymentTermsDays: z.coerce.number().int().min(0).max(3650).optional(),
+  requireBranch: z.boolean().optional(),
+  branchJournalSeries: z.boolean().optional(),
 });
 
 export async function PUT(request: NextRequest) {

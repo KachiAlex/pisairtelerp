@@ -47,18 +47,30 @@ async function ensurePostingSettingsTables() {
   });
 }
 
-/** Resolve a semantic posting key to an account code for this tenant. */
+/**
+ * Resolve a semantic posting key to an account code for this tenant.
+ * Branch-scoped overrides (ERPNext Mode of Payment → per-branch account):
+ * `<key>@<branchId>` wins over the plain `<key>` override, which wins over
+ * the POSTING_KEYS default. Pass `branchId` when the posting carries a
+ * branch dimension — e.g. `pos_tender_pos` can route to a different
+ * bank/suspense account per outlet.
+ */
 export async function resolvePostingAccount(
   tenantSlug: string,
-  key: PostingKey
+  key: PostingKey,
+  branchId?: string | null
 ): Promise<string> {
   await ensurePostingSettingsTables();
   const rows = (await db.query<any>(
-    `select account_code from finance_posting_settings where tenant_slug = $1 and setting_key = $2`,
-    [tenantSlug, key]
+    `select setting_key, account_code from finance_posting_settings
+     where tenant_slug = $1 and setting_key = any($2)`,
+    [tenantSlug, branchId ? [`${key}@${branchId}`, key] : [key]]
   )).rows;
-  const configured = rows[0]?.account_code;
-  return configured || POSTING_KEYS[key];
+  const scoped = branchId
+    ? rows.find((r: any) => r.setting_key === `${key}@${branchId}`)?.account_code
+    : undefined;
+  const configured = rows.find((r: any) => r.setting_key === key)?.account_code;
+  return scoped || configured || POSTING_KEYS[key];
 }
 
 /** All keys with their effective account (tenant override or default). */
@@ -69,11 +81,16 @@ export async function listPostingSettings(tenantSlug: string) {
     [tenantSlug]
   )).rows;
   const overrides = new Map(rows.map((r: any) => [r.setting_key, r.account_code]));
-  return Object.entries(POSTING_KEYS).map(([key, defaultCode]) => ({
+  const base = Object.entries(POSTING_KEYS).map(([key, defaultCode]) => ({
     key,
     accountCode: overrides.get(key) ?? defaultCode,
     isDefault: !overrides.has(key),
   }));
+  // Branch-scoped overrides (key@<branchId>) listed after the base keys.
+  const scoped = rows
+    .filter((r: any) => String(r.setting_key).includes("@"))
+    .map((r: any) => ({ key: r.setting_key, accountCode: r.account_code, isDefault: false }));
+  return [...base, ...scoped];
 }
 
 /**
@@ -115,8 +132,17 @@ export async function setPostingAccount(
   key: string,
   accountCode: string
 ) {
-  if (!(key in POSTING_KEYS)) {
-    throw new Error(`Unknown posting key: ${key}. Valid: ${Object.keys(POSTING_KEYS).join(", ")}`);
+  // Accept "key" or "key@<branchRef>" — the @suffix scopes the override to a
+  // tenant_branches id/code (ERPNext per-branch Mode of Payment accounts).
+  const [base, branchRef] = key.split("@", 2);
+  if (!(base in POSTING_KEYS)) {
+    throw new Error(`Unknown posting key: ${base}. Valid: ${Object.keys(POSTING_KEYS).join(", ")}`);
+  }
+  if (branchRef !== undefined) {
+    const { getBranch } = await import("./branches");
+    const branch = await getBranch(tenantSlug, branchRef);
+    if (!branch) throw new Error(`Unknown branch "${branchRef}"`);
+    key = `${base}@${branch.id}`;
   }
   await ensurePostingSettingsTables();
   await db.query(

@@ -689,12 +689,16 @@ export async function postGLEntry(input: PostGLEntryInput): Promise<GLEntryResul
 
   // Accounts-frozen cutoff (finance_settings): postings dated on/before the
   // frozen boundary are rejected even inside open fiscal periods.
+  let finSettings: { require_branch?: boolean; branch_journal_series?: boolean } = {};
   {
     const { rows: fs } = await tryStatement(() => db.query(
-      `select accounts_frozen_until from finance_settings where tenant_slug = $1`,
+      `select accounts_frozen_until, require_branch, branch_journal_series
+       from finance_settings where tenant_slug = $1`,
       [input.tenantSlug],
     )).catch(() => ({ rows: [] }));
-    const frozen = (fs as any[])[0]?.accounts_frozen_until;
+    const row = (fs as any[])[0];
+    finSettings = row ?? {};
+    const frozen = row?.accounts_frozen_until;
     if (frozen && postingDate <= new Date(frozen).toISOString().slice(0, 10)) {
       throw new Error(
         `Books are frozen until ${new Date(frozen).toISOString().slice(0, 10)} — posting date ${postingDate} is closed`,
@@ -769,6 +773,17 @@ export async function postGLEntry(input: PostGLEntryInput): Promise<GLEntryResul
       });
     }
 
+    // Company "cost center mandatory" (ERPNext): every line must resolve a
+    // branch when the tenant opts in.
+    if (finSettings.require_branch) {
+      const missing = input.lines.findIndex((_, i) => !branchIds[i]);
+      if (missing >= 0) {
+        throw new Error(
+          `Line ${missing + 1}: branch is required for ${input.referenceType ?? "journal"} postings (finance_settings.require_branch)`,
+        );
+      }
+    }
+
     // Per-user branch scope (ERPNext User Permission on Cost Center): when the
     // poster has assigned branches, every resolved line branch must be in scope.
     if (input.createdBy) {
@@ -785,8 +800,24 @@ export async function postGLEntry(input: PostGLEntryInput): Promise<GLEntryResul
       }
     }
 
+    // Branch-stamped JE numbering (ERPNext DC-SINV-<BRANCH>-…): opt-in via
+    // finance_settings.branch_journal_series — number keyed off the entry's
+    // document branch (first non-null resolved line branch).
+    let journalPrefix = "JV";
+    if (finSettings.branch_journal_series) {
+      const firstBranch = branchIds.find((b) => b);
+      if (firstBranch) {
+        const br = await q(
+          `select code from tenant_branches where id = $1 and tenant_slug = $2 limit 1`,
+          [firstBranch, input.tenantSlug],
+        );
+        const code = (br as any[])[0]?.code;
+        if (code) journalPrefix = `JV-${String(code).toUpperCase().replace(/[^A-Z0-9-]/g, "")}`;
+      }
+    }
+
     const fiscalYear = new Date(postingDate).getUTCFullYear();
-    const journalNumber = await nextJournalNumber(q, input.tenantSlug, "JV", fiscalYear);
+    const journalNumber = await nextJournalNumber(q, input.tenantSlug, journalPrefix, fiscalYear);
     const entryId = randomUUID();
 
     await q(
