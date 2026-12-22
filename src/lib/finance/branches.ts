@@ -456,6 +456,32 @@ export async function listUserBranchAssignments(
 }
 
 /**
+ * Enforce per-user branch scope on a document/dimension WRITE (ERPNext
+ * User Permission on Cost Center): a user with assigned branches may only
+ * create/post documents against those branches. No-op when the user is
+ * unrestricted (no assignments) or no branch is supplied — backward
+ * compatible with tenants that never assign branch scope.
+ */
+export async function assertUserBranchAllowed(
+  tenantSlug: string,
+  userId: string | null | undefined,
+  branchRef: string | null | undefined
+): Promise<void> {
+  if (!userId || !branchRef) return;
+  const scope = await getBranchScope(tenantSlug, userId);
+  if (!scope) return;
+  const resolved = await resolveBranchIds(tenantSlug, [branchRef]);
+  const id = resolved.get(0);
+  if (!id) throw new Error(`Unknown branch "${branchRef}"`);
+  if (!scope.includes(id)) {
+    throw Object.assign(
+      new Error(`Branch "${branchRef}" is outside your access scope`),
+      { status: 403 }
+    );
+  }
+}
+
+/**
  * Resolve the effective branch filter for a request. `requested` may be a
  * branch id or code; it is validated and must fall inside the user's scope.
  * Returns null when the query should be unfiltered.

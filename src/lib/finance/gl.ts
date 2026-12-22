@@ -704,22 +704,30 @@ export async function postGLEntry(input: PostGLEntryInput): Promise<GLEntryResul
 
   // Tenant-defined dimension enforcement: dimensions marked required for this
   // voucher type must be present (and within allowed_values) on every line.
+  // Reserved keys map to real columns, not the dimensions JSONB — checking
+  // them requires resolved values so they are enforced inside the tx below.
+  let requiredDims: Array<{ key: string; label: string; allowed: string[] | null }> = [];
+  const RESERVED_DIM_KEYS = new Set(["branch", "department", "project", "cost_center"]);
   if (input.referenceType) {
     const { rows: dims } = await tryStatement(() => (db.query(
       `select dimension_key, label, allowed_values from accounting_dimensions
        where tenant_slug = $1 and active and required_for @> $2::jsonb`,
       [input.tenantSlug, JSON.stringify([input.referenceType])],
     ))).catch(() => ({ rows: [] }));
-    for (const dim of dims as any[]) {
-      const allowed = Array.isArray(dim.allowed_values) ? dim.allowed_values.map(String) : null;
+    requiredDims = (dims as any[]).map((d) => ({
+      key: String(d.dimension_key),
+      label: String(d.label),
+      allowed: Array.isArray(d.allowed_values) ? d.allowed_values.map(String) : null,
+    }));
+    for (const dim of requiredDims.filter((d) => !RESERVED_DIM_KEYS.has(d.key))) {
       input.lines.forEach((line, i) => {
-        const v = line.dimensions?.[dim.dimension_key];
+        const v = line.dimensions?.[dim.key];
         if (v === undefined || v === null || v === "") {
           throw new Error(
-            `Line ${i + 1}: required accounting dimension "${dim.label}" (${dim.dimension_key}) is missing`,
+            `Line ${i + 1}: required accounting dimension "${dim.label}" (${dim.key}) is missing`,
           );
         }
-        if (allowed && !allowed.includes(String(v))) {
+        if (dim.allowed && !dim.allowed.includes(String(v))) {
           throw new Error(
             `Line ${i + 1}: value "${v}" is not allowed for dimension "${dim.label}"`,
           );
@@ -739,6 +747,44 @@ export async function postGLEntry(input: PostGLEntryInput): Promise<GLEntryResul
     const period = await resolveFiscalPeriod(q, input.tenantSlug, postingDate);
     const accountMap = await resolveAccounts(q, input.tenantSlug, input.lines);
     const branchIds = await resolveLineBranches(q, input.tenantSlug, input.lines, input.branchId);
+
+    // Reserved-key dimension enforcement against resolved column values.
+    for (const dim of requiredDims.filter((d) => RESERVED_DIM_KEYS.has(d.key))) {
+      input.lines.forEach((line, i) => {
+        const v =
+          dim.key === "branch" ? branchIds[i]
+          : dim.key === "department" ? line.departmentId ?? null
+          : dim.key === "project" ? line.projectId ?? null
+          : line.costCenterId ?? null;
+        if (v === undefined || v === null || v === "") {
+          throw new Error(
+            `Line ${i + 1}: required accounting dimension "${dim.label}" (${dim.key}) is missing`,
+          );
+        }
+        if (dim.allowed && !dim.allowed.includes(String(v))) {
+          throw new Error(
+            `Line ${i + 1}: value "${v}" is not allowed for dimension "${dim.label}"`,
+          );
+        }
+      });
+    }
+
+    // Per-user branch scope (ERPNext User Permission on Cost Center): when the
+    // poster has assigned branches, every resolved line branch must be in scope.
+    if (input.createdBy) {
+      const { getBranchScope } = await import("./branches");
+      const scope = await getBranchScope(input.tenantSlug, input.createdBy);
+      if (scope) {
+        const outside = branchIds.find((b) => b && !scope.includes(b));
+        if (outside) {
+          throw Object.assign(
+            new Error(`Posting branch "${outside}" is outside your access scope`),
+            { status: 403 },
+          );
+        }
+      }
+    }
+
     const fiscalYear = new Date(postingDate).getUTCFullYear();
     const journalNumber = await nextJournalNumber(q, input.tenantSlug, "JV", fiscalYear);
     const entryId = randomUUID();

@@ -68,6 +68,15 @@ export async function POST(request: NextRequest) {
   }
 
   try {
+    // Branch-scoped users may only create invoices within their assigned
+    // branches (ERPNext User Permission on Cost Center).
+    const { assertUserBranchAllowed } = await import("@/lib/finance/branches");
+    await assertUserBranchAllowed(
+      parsed.data.tenantSlug,
+      getCurrentUser(request)?.id,
+      parsed.data.branchId
+    );
+
     // Creating an invoice already in an issued state posts AR, so it takes
     // the same invoice_issue gate as a PATCH draft→issued: insert as draft,
     // then issue through the gate.

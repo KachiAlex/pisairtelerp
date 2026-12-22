@@ -198,6 +198,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Branch-scoped users may only create bills within their assigned
+    // branches (ERPNext User Permission on Cost Center).
+    const { assertUserBranchAllowed } = await import("@/lib/finance/branches");
+    await assertUserBranchAllowed(_ctx.tenantSlug, getCurrentUser(request)?.id, parsed.data.branchId);
+
     const bill = await createBill({ ...parsed.data, tenantSlug: _ctx.tenantSlug });
 
     // Publish finance event for reporting
