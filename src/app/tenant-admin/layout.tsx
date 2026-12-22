@@ -43,21 +43,27 @@ export default async function TenantAdminLayout({ children }: { children: React.
   // Adapt headers to the shape expected by getCurrentUser (it expects a NextRequest-like object)
   const fakeReq = {
     headers: { get: (k: string) => safeGet(k) },
-    cookies: { get: (k: string) => safeGetCookie(k) },
+    cookies: {
+      get: (k: string) => {
+        const v = safeGetCookie(k);
+        return v === undefined ? undefined : { name: k, value: v };
+      },
+    },
   } as any;
   const user = getCurrentUser(fakeReq);
 
   // Development fallback: if cookies indicate a tenant but no user was parsed,
   // create a lightweight dev user so the local dev flow can continue without
   // requiring a real DB-backed session. This avoids redirect loops while
-  // developing the tenant-admin UI.
+  // developing the tenant-admin UI. Production NEVER mints a user from
+  // unsigned cookies — that would be a forgeable auth bypass.
   let effectiveUser = user;
-  if (effectiveUser && (!effectiveUser.roleId || effectiveUser.roleId === "viewer")) {
+  if (process.env.NODE_ENV !== "production" && effectiveUser && (!effectiveUser.roleId || effectiveUser.roleId === "viewer")) {
     // Use the X-Role-Id cookie if available, but NEVER default to "admin".
     // Default to "viewer" (least privilege) to prevent unauthorized admin access.
     effectiveUser = { ...effectiveUser, roleId: safeGetCookie("X-Role-Id") || "viewer" };
   }
-  if (!effectiveUser) {
+  if (!effectiveUser && process.env.NODE_ENV !== "production") {
     const cookieUserId = safeGetCookie("X-User-Id") || safeGetCookie("dev-user-id") || safeGetCookie("userId");
     const cookieRole = safeGetCookie("X-Role-Id") || "viewer";
     const cookieTenant = tenantSlug;
