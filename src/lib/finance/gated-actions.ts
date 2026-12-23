@@ -38,6 +38,9 @@ export interface GateCtx {
   requestedBy: string;
   requestedByName?: string;
   departmentId?: string;
+  /** Document branch — `role:branch_manager` approver specs resolve against
+   *  it (employee's branch manager, e.g. leave routed to the area manager). */
+  branchId?: string;
   decidedBy?: string;
 }
 
@@ -180,6 +183,7 @@ export async function gateOrRun<P extends Record<string, any>>(
     requestedBy: ctx.requestedBy,
     requestedByName: ctx.requestedByName,
     departmentId: ctx.departmentId,
+    branchId: ctx.branchId,
     reference: description,
   };
   const engineGated = await requiresApproval(tenantSlug, "gated_action", entityData);

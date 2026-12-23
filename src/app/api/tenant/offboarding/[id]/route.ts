@@ -24,6 +24,7 @@ function normalize(row: any) {
     notes: row.notes,
     initiatedBy: row.initiated_by,
     completedAt: row.completed_at,
+    settlement: row.settlement ?? null,
     createdAt: row.created_at,
   };
 }
@@ -58,6 +59,103 @@ export async function PATCH(request: NextRequest, props: { params: Promise<{ id:
     }
 
     const body = await request.json().catch(() => ({}));
+
+    if (body?.action === "settle") {
+      // Final settlement (ERPNext Full & Final Settlement): leave encashment
+      // plus recovery of outstanding advances, staged as payroll adjustments
+      // for the settlement month (the last-working-day month, else current).
+      const settlePeriod = (typeof row.last_working_day === "string" ? row.last_working_day : null)
+        ? String(row.last_working_day).slice(0, 7)
+        : new Date().toISOString().slice(0, 7);
+      const { getCompensationAt } = await import("@/lib/hr/compensation");
+      const { getLeaveBalance, createPayrollAdjustment } = await import("@/lib/hr/db");
+      const WORKING_DAYS = 21.67;
+
+      const [emp] = await sql`
+        select id, name, coalesce(salary,0)::float as salary from admin_employees
+        where id = ${row.employee_id} and tenant_slug = ${context.tenantSlug} limit 1
+      ` as any[];
+      if (!emp) return errorResponse("Employee not found", 404);
+
+      const asOf = `${settlePeriod}-28`;
+      const assignment = await getCompensationAt(context.tenantSlug, row.employee_id, asOf);
+      const base = assignment ? assignment.baseAmount : Number(emp.salary) || 0;
+      const dailyRate = base / WORKING_DAYS;
+
+      const balance = await getLeaveBalance(context.tenantSlug, row.employee_id);
+      const annual = balance["annual"];
+      const encashDays = Math.max(0, (annual?.total ?? 0) - (annual?.used ?? 0) - (annual?.pending ?? 0));
+      const encashAmount = Math.round(encashDays * dailyRate * 100) / 100;
+
+      let advances: any[] = [];
+      try {
+        advances = (await sql`
+          select id, advance_number, amount::float as amount, repaid_amount::float as repaid
+          from hr_employee_advances
+          where tenant_slug = ${context.tenantSlug} and employee_id = ${row.employee_id}
+            and status in ('disbursed','partially_repaid')
+        `) as any[];
+      } catch { /* advances table may not exist yet */ }
+      const advanceRecovery = (advances as any[]).reduce(
+        (s, a) => s + Math.max(0, (Number(a.amount) || 0) - (Number(a.repaid) || 0)), 0
+      );
+
+      const adjustments: string[] = [];
+      if (encashAmount > 0) {
+        const adj = await createPayrollAdjustment({
+          tenantSlug: context.tenantSlug,
+          employeeId: row.employee_id,
+          type: "increment",
+          category: "other",
+          amount: encashAmount,
+          reason: `Final settlement — leave encashment (${encashDays} day(s) @ ${dailyRate.toFixed(2)}/day)`,
+          effectivePeriod: settlePeriod,
+          approvedBy: context.userId,
+        });
+        adjustments.push(adj.id);
+      }
+      if (advanceRecovery > 0) {
+        const adj = await createPayrollAdjustment({
+          tenantSlug: context.tenantSlug,
+          employeeId: row.employee_id,
+          type: "deduction",
+          category: "loan_repayment",
+          amount: Math.round(advanceRecovery * 100) / 100,
+          reason: `Final settlement — outstanding advance recovery (${(advances as any[]).map((a) => a.advance_number).join(", ")})`,
+          effectivePeriod: settlePeriod,
+          approvedBy: context.userId,
+        });
+        adjustments.push(adj.id);
+      }
+
+      const settlement = {
+        period: settlePeriod,
+        baseSalary: base,
+        dailyRate: Math.round(dailyRate * 100) / 100,
+        leaveEncashmentDays: encashDays,
+        leaveEncashment: encashAmount,
+        advanceRecovery: Math.round(advanceRecovery * 100) / 100,
+        adjustments,
+        computedBy: context.userId,
+        computedAt: new Date().toISOString(),
+      };
+      const [updated] = await sql`
+        update admin_offboarding
+        set settlement = ${JSON.stringify(settlement)}::jsonb, updated_at = now()
+        where id = ${params.id} and tenant_slug = ${context.tenantSlug}
+        returning *
+      ` as any[];
+
+      await logHrAudit({
+        tenantSlug: context.tenantSlug,
+        userId: context.userId,
+        action: "offboarding.settled",
+        resource: "offboarding",
+        resourceId: params.id,
+        changes: settlement,
+      });
+      return NextResponse.json({ success: true, data: normalize(updated), settlement });
+    }
 
     if (body?.action === "cancel") {
       const [updated] = await sql`

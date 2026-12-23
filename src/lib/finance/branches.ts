@@ -29,6 +29,8 @@ export type Branch = {
   currency: string | null;
   status: BranchStatus;
   manager: string | null;
+  managerUserId: string | null;
+  holidayList: string | null;
   headcount: number;
   orgNodeId: string | null;
   metadata: Record<string, unknown> | null;
@@ -68,6 +70,12 @@ export function ensureBranchTables() {
     await db.query(
       `create index if not exists idx_tenant_branches_tenant on tenant_branches (tenant_slug)`
     );
+    // manager_user_id: the branch manager's user id — `role:branch_manager`
+    // approval steps resolve to it (Diva Cakes routes branch staff approvals
+    // to the area manager). holiday_list: named admin_holidays list for this
+    // branch's employees.
+    await db.query(`alter table if exists tenant_branches add column if not exists manager_user_id text`);
+    await db.query(`alter table if exists tenant_branches add column if not exists holiday_list text`);
     await db.query(
       `create index if not exists idx_tenant_branches_status on tenant_branches (tenant_slug, status)`
     );
@@ -100,6 +108,8 @@ function mapRow(row: any): Branch {
     currency: row.currency ?? null,
     status: (row.status ?? "active") as BranchStatus,
     manager: row.manager ?? null,
+    managerUserId: row.manager_user_id ?? null,
+    holidayList: row.holiday_list ?? null,
     headcount: Number(row.headcount ?? 0),
     orgNodeId: row.org_node_id ?? null,
     metadata: row.metadata ?? null,
@@ -141,6 +151,8 @@ export type BranchInput = {
   currency?: string;
   status?: BranchStatus;
   manager?: string;
+  managerUserId?: string;
+  holidayList?: string;
   headcount?: number;
   metadata?: Record<string, unknown>;
 };
@@ -158,14 +170,15 @@ export async function createBranch(tenantSlug: string, input: BranchInput): Prom
     `insert into tenant_branches (
        id, tenant_slug, code, name, kind, parent_branch_id,
        region, country, state, city, timezone, currency,
-       status, manager, headcount, metadata
-     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+       status, manager, manager_user_id, holiday_list, headcount, metadata
+     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      returning *`,
     [
       id, tenantSlug, code, input.name, input.kind ?? "branch",
       input.parentBranchId ?? null, input.region ?? null, input.country ?? null,
       input.state ?? null, input.city ?? null, input.timezone ?? null,
       input.currency ?? null, input.status ?? "active", input.manager ?? null,
+      input.managerUserId ?? null, input.holidayList ?? null,
       input.headcount ?? 0,
       input.metadata ? JSON.stringify(input.metadata) : null,
     ]
@@ -201,6 +214,8 @@ export async function updateBranch(
        manager = coalesce($14, manager),
        headcount = coalesce($15, headcount),
        metadata = coalesce($16, metadata),
+       manager_user_id = coalesce($17, manager_user_id),
+       holiday_list = coalesce($18, holiday_list),
        updated_at = now()
      where id = $1 and tenant_slug = $2
      returning *`,
@@ -211,6 +226,7 @@ export async function updateBranch(
       updates.timezone ?? null, updates.currency ?? null, updates.status ?? null,
       updates.manager ?? null, updates.headcount ?? null,
       updates.metadata ? JSON.stringify(updates.metadata) : null,
+      updates.managerUserId ?? null, updates.holidayList ?? null,
     ]
   );
   return rows.rows[0] ? mapRow(rows.rows[0]) : null;

@@ -9,6 +9,7 @@ const upsertSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   name: z.string().min(1).max(160),
   weeklyOff: z.boolean().optional(),
+  holidayList: z.string().min(1).max(80).nullish(),
 });
 
 export async function GET(request: NextRequest) {

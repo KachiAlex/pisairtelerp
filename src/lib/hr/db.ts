@@ -169,6 +169,11 @@ async function ensureHrTablesRun(sql: SqlClient = SQL) {
   await sql`alter table if exists admin_employees add column if not exists state_of_origin text`;
   await sql`alter table if exists admin_employees add column if not exists city text`;
   await sql`alter table if exists admin_employees add column if not exists portal_permissions jsonb`;
+  // Grade band (maps to salary-structure grade for pay-band defaulting) and
+  // the employee's named holiday list (overrides department/branch/tenant calendars).
+  await sql`alter table if exists admin_employees add column if not exists grade text`;
+  await sql`alter table if exists admin_employees add column if not exists holiday_list text`;
+  await sql`alter table if exists admin_departments add column if not exists holiday_list text`;
 
   await sql`
     create table if not exists attendance_records (
@@ -392,6 +397,14 @@ await tryBlock(async () => {
   await sql`alter table admin_payroll_runs add column if not exists payment_journal_entry_id text`;
   await sql`alter table admin_payroll_runs add column if not exists approval_id text`;
 
+  // Per-branch payroll costing (Diva Cakes model): each entry carries the
+  // employee's branch so the accrual JE can split payable/expense lines per
+  // branch cost center. payment_days / leave_without_pay_days record the
+  // proration inputs for the payslip.
+  await sql`alter table admin_payroll_entries add column if not exists branch_id text`;
+  await sql`alter table admin_payroll_entries add column if not exists payment_days numeric(6,2)`;
+  await sql`alter table admin_payroll_entries add column if not exists leave_without_pay_days numeric(6,2)`;
+
   // Staged salary change awaiting approval (employee_salary_change entity)
   await sql`alter table admin_employees add column if not exists pending_salary numeric`;
 
@@ -414,7 +427,7 @@ await tryBlock(async () => {
       employee_name text,
       name text not null,
       component_type text not null check (component_type in ('earning','deduction')),
-      amount_type text not null default 'fixed' check (amount_type in ('fixed','percent_of_base')),
+      amount_type text not null default 'fixed' check (amount_type in ('fixed','percent_of_base','percent_of')),
       amount numeric(15,2) not null,
       is_recurring boolean default true,
       is_active boolean default true,
@@ -428,6 +441,36 @@ await tryBlock(async () => {
   `;
   await sql`create index if not exists idx_admin_emp_components_tenant on admin_employee_components(tenant_slug)`;
   await sql`create index if not exists idx_admin_emp_components_emp on admin_employee_components(tenant_slug, employee_id)`;
+  // ERPNext-patterned component math (docs/erpnext-ref/HR-MODEL.md):
+  // 'percent_of' applies the percentage to the sum of the named components in
+  // percent_of_components (reserved names 'base'/'variable' resolve to the
+  // compensation assignment amounts); depends_on_payment_days prorates the
+  // component by worked days in the period (unpaid leave / absences).
+  await sql`alter table if exists admin_employee_components drop constraint if exists admin_employee_components_amount_type_check`;
+  await sql`alter table if exists admin_employee_components add constraint admin_employee_components_amount_type_check check (amount_type in ('fixed','percent_of_base','percent_of'))`;
+  await sql`alter table if exists admin_employee_components add column if not exists percent_of_components jsonb`;
+  await sql`alter table if exists admin_employee_components add column if not exists depends_on_payment_days boolean not null default false`;
+
+  // Effective-dated compensation assignments (ERPNext Salary Structure
+  // Assignment): binds employee → structure + {base, variable} from a date.
+  // Payroll reads the assignment in force at period end; superseded rows keep
+  // the full salary-change audit trail.
+  await sql`
+    create table if not exists admin_compensation_assignments (
+      id text primary key,
+      tenant_slug text not null,
+      employee_id text not null,
+      structure_id text,
+      base_amount numeric(15,2) not null default 0,
+      variable_amount numeric(15,2) not null default 0,
+      effective_from date not null,
+      end_date date,
+      status text not null default 'active' check (status in ('active','superseded')),
+      created_by text,
+      created_at timestamptz default now()
+    )
+  `;
+  await sql`create index if not exists idx_admin_comp_assign_emp on admin_compensation_assignments(tenant_slug, employee_id, effective_from)`;
 
   // Leave balances / entitlements per employee per leave type per year
   await sql`
@@ -507,6 +550,9 @@ await tryBlock(async () => {
     )
   `;
   await sql`create index if not exists idx_admin_offboarding_tenant on admin_offboarding(tenant_slug)`;
+  // Final-settlement breakdown computed by the settle action
+  // ({leaveEncashment, advanceRecovery, adjustments[]}).
+  await sql`alter table if exists admin_offboarding add column if not exists settlement jsonb`;
 
   // Performance review cycles
   await sql`
@@ -688,6 +734,7 @@ await tryBlock(async () => {
       id text primary key,
       tenant_slug text not null,
       holiday_date date not null,
+      holiday_list text,
       name text not null,
       weekly_off boolean not null default false,
       created_at timestamptz default now(),
@@ -695,6 +742,14 @@ await tryBlock(async () => {
     )
   `;
   await sql`create index if not exists idx_admin_holidays_tenant on admin_holidays(tenant_slug, holiday_date)`;
+  // Named holiday lists (ERPNext "Holiday List" per workforce segment):
+  // holiday_list IS NULL = the tenant-wide default; named rows apply only to
+  // employees whose resolved list matches. Uniqueness is per list so the same
+  // date can exist in every segment's calendar.
+  await sql`alter table if exists admin_holidays add column if not exists holiday_list text`;
+  await sql`alter table if exists admin_holidays drop constraint if exists admin_holidays_tenant_slug_holiday_date_key`;
+  await sql`create unique index if not exists admin_holidays_list_date_uniq
+    on admin_holidays (tenant_slug, holiday_date, coalesce(holiday_list, ''))`;
 
   // Notifications
   await sql`
@@ -870,6 +925,8 @@ function normalizeEmployeeRow(row: any): EmployeeRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     portalPermissions: row.portal_permissions ?? null,
+    grade: row.grade ?? null,
+    holidayList: row.holiday_list ?? null,
   };
 }
 
@@ -979,6 +1036,8 @@ export async function updateEmployee(
     bankName: string | null;
     bankAccountNumber: string | null;
     bankAccountName: string | null;
+    grade: string | null;
+    holidayList: string | null;
   }>,
   tenantSlug?: string,
   actorId?: string | null
@@ -1053,6 +1112,8 @@ export async function updateEmployee(
       bank_name = coalesce(${updates.bankName ?? null}, bank_name),
       bank_account_number = coalesce(${updates.bankAccountNumber ?? null}, bank_account_number),
       bank_account_name = coalesce(${updates.bankAccountName ?? null}, bank_account_name),
+      grade = coalesce(${updates.grade ?? null}, grade),
+      holiday_list = coalesce(${updates.holidayList ?? null}, holiday_list),
       updated_at = now()
     where id = ${id}
     ${tenantSlug ? sql`and tenant_slug = ${tenantSlug}` : sql``}
@@ -1757,15 +1818,32 @@ export async function listHolidays(tenantSlug: string, year?: number) {
   return (await sql`select * from admin_holidays where tenant_slug = ${tenantSlug} order by holiday_date`) as any[];
 }
 
-export async function upsertHoliday(tenantSlug: string, input: { date: string; name: string; weeklyOff?: boolean }) {
+export async function upsertHoliday(
+  tenantSlug: string,
+  input: { date: string; name: string; weeklyOff?: boolean; holidayList?: string | null }
+) {
   const sql = SQL;
   await ensureHrTables(sql);
+  const list = input.holidayList?.trim() || null;
+  // Manual upsert — the uniqueness key includes coalesce(holiday_list,''),
+  // which ON CONFLICT can't target.
+  const existing = (await sql`
+    select id from admin_holidays
+    where tenant_slug = ${tenantSlug} and holiday_date = ${input.date}
+      and holiday_list is not distinct from ${list}
+    limit 1
+  `) as any[];
+  if (existing[0]) {
+    const rows = (await sql`
+      update admin_holidays set name = ${input.name}, weekly_off = ${input.weeklyOff ?? false}
+      where id = ${existing[0].id} returning *
+    `) as any[];
+    return rows[0];
+  }
   const id = randomUUID();
   const rows = (await sql`
-    insert into admin_holidays (id, tenant_slug, holiday_date, name, weekly_off)
-    values (${id}, ${tenantSlug}, ${input.date}, ${input.name}, ${input.weeklyOff ?? false})
-    on conflict (tenant_slug, holiday_date) do update set
-      name = excluded.name, weekly_off = excluded.weekly_off
+    insert into admin_holidays (id, tenant_slug, holiday_date, holiday_list, name, weekly_off)
+    values (${id}, ${tenantSlug}, ${input.date}, ${list}, ${input.name}, ${input.weeklyOff ?? false})
     returning *
   `) as any[];
   return rows[0];
@@ -1783,14 +1861,46 @@ export async function deleteHoliday(tenantSlug: string, id: string) {
  * (Weekend exclusion is a policy decision — weekends stay counted unless the
  * tenant marks them as weekly-off holidays.)
  */
-export async function countLeaveDays(tenantSlug: string, startDate: string, endDate: string): Promise<number> {
+/**
+ * Resolve the holiday list that applies to an employee: their own assignment,
+ * else their branch's, else the tenant-wide default (rows with NULL list).
+ * Returns null for "tenant-wide default".
+ */
+export async function resolveHolidayList(tenantSlug: string, employeeId?: string | null): Promise<string | null> {
+  if (!employeeId) return null;
+  try {
+    const rows = (await tryBlock(() => SQL`
+      select e.holiday_list as own, d.holiday_list as dept_list, b.holiday_list as branch_list
+      from admin_employees e
+      left join admin_departments d on d.id = e.department_id and d.tenant_slug = e.tenant_slug
+      left join tenant_branches b on b.id = e.branch_id and b.tenant_slug = e.tenant_slug
+      where e.tenant_slug = ${tenantSlug} and e.id = ${employeeId}
+      limit 1
+    `)) as any[];
+    const row = rows[0];
+    return (row?.own ?? row?.dept_list ?? row?.branch_list ?? null) || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function countLeaveDays(
+  tenantSlug: string,
+  startDate: string,
+  endDate: string,
+  employeeId?: string | null
+): Promise<number> {
   const total = leaveDaysInclusive(startDate, endDate);
   if (total <= 0) return 0;
   try {
+    const list = employeeId ? await resolveHolidayList(tenantSlug, employeeId) : null;
+    // No list resolves → the tenant-wide (NULL-list) calendar applies;
+    // a named list sees only its own dates.
     const rows = (await tryBlock(() => SQL`
       select count(*)::int as c from admin_holidays
       where tenant_slug = ${tenantSlug}
         and holiday_date between ${startDate}::date and ${endDate}::date
+        and holiday_list is not distinct from ${list}
     `)) as any[];
     return Math.max(0, total - Number(rows[0]?.c ?? 0));
   } catch {
@@ -2289,6 +2399,13 @@ export interface PayrollEntryRecord {
   employerCost?: number;
   employerBreakdown?: { name: string; amount: number }[];
   statutoryBreakdown?: { paye?: number; pension?: number; nhf?: number; health?: number; other?: number };
+  /** Employee's branch at run time — drives the per-branch accrual split. */
+  branchId?: string | null;
+  /** Worked days the pay covers; components flagged depends_on_payment_days
+   *  prorate by paymentDays / workable days. */
+  paymentDays?: number | null;
+  /** Approved unpaid-leave days in the period. */
+  leaveWithoutPayDays?: number | null;
   createdAt: string;
 }
 
@@ -2334,6 +2451,9 @@ function normalizePayrollEntry(row: any): PayrollEntryRecord {
     employerCost: Number(row.employer_cost) || 0,
     employerBreakdown: (row.employer_breakdown as { name: string; amount: number }[]) || [],
     statutoryBreakdown: (row.statutory_breakdown as PayrollEntryRecord["statutoryBreakdown"]) || {},
+    branchId: row.branch_id ?? null,
+    paymentDays: row.payment_days == null ? null : Number(row.payment_days),
+    leaveWithoutPayDays: row.leave_without_pay_days == null ? null : Number(row.leave_without_pay_days),
     createdAt: row.created_at,
   };
 }
@@ -2676,7 +2796,8 @@ await tryBlock(async () => {
         id, tenant_slug, run_id, employee_id, employee_name, department, position,
         base_salary, transport_allowance, housing_allowance, meal_allowance, bonus,
         tax, pension, health_insurance, other_deductions, total_deductions,
-        gross_pay, net_pay, employer_cost, employer_breakdown, statutory_breakdown
+        gross_pay, net_pay, employer_cost, employer_breakdown, statutory_breakdown,
+        branch_id, payment_days, leave_without_pay_days
       ) values (
         ${entryId}, ${params.tenantSlug}, ${runId}, ${entry.employeeId}, ${entry.employeeName},
         ${entry.department ?? null}, ${entry.position ?? null},
@@ -2685,7 +2806,8 @@ await tryBlock(async () => {
         ${entry.tax}, ${entry.pension}, ${entry.healthInsurance}, ${entry.otherDeductions},
         ${entry.totalDeductions}, ${entry.grossPay}, ${entry.netPay},
         ${entry.employerCost ?? 0}, ${JSON.stringify(entry.employerBreakdown ?? [])}::jsonb,
-        ${JSON.stringify(entry.statutoryBreakdown ?? {})}::jsonb
+        ${JSON.stringify(entry.statutoryBreakdown ?? {})}::jsonb,
+        ${entry.branchId ?? null}, ${entry.paymentDays ?? null}, ${entry.leaveWithoutPayDays ?? null}
       )
     `;
   }

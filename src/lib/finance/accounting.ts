@@ -239,6 +239,7 @@ export async function createJournalEntry(payload: {
     description?: string;
     partyType?: GLPartyType;
     partyId?: string;
+    branchId?: string;
   }>;
   metadata?: Record<string, unknown>;
   status?: "POSTED" | "DRAFT";
@@ -265,6 +266,7 @@ export async function createJournalEntry(payload: {
       description: line.description,
       partyType: line.partyType,
       partyId: line.partyId,
+      branchId: line.branchId,
     })),
   });
 

@@ -18,8 +18,10 @@ const CreateComponentSchema = z.object({
   employeeId: z.string().min(1),
   name: z.string().min(1),
   componentType: z.enum(["earning", "deduction"]),
-  amountType: z.enum(["fixed", "percent_of_base"]).default("fixed"),
+  amountType: z.enum(["fixed", "percent_of_base", "percent_of"]).default("fixed"),
   amount: z.number().min(0),
+  percentOfComponents: z.array(z.string()).optional(),
+  dependsOnPaymentDays: z.boolean().optional(),
   isRecurring: z.boolean().default(true),
   startPeriod: z.string().regex(/^\d{4}-\d{2}$/).optional(),
   endPeriod: z.string().regex(/^\d{4}-\d{2}$/).optional(),
@@ -39,6 +41,8 @@ function mapComponent(r: any) {
     isActive: r.is_active,
     startPeriod: r.start_period,
     endPeriod: r.end_period,
+    percentOfComponents: r.percent_of_components ?? null,
+    dependsOnPaymentDays: r.depends_on_payment_days === true,
     notes: r.notes,
     createdAt: r.created_at,
   };
@@ -116,13 +120,16 @@ export async function POST(request: NextRequest) {
     const [row] = await sql`
       insert into admin_employee_components (
         id, tenant_slug, employee_id, employee_name, name, component_type,
-        amount_type, amount, is_recurring, is_active, start_period, end_period,
+        amount_type, amount, percent_of_components, depends_on_payment_days,
+        is_recurring, is_active, start_period, end_period,
         notes, created_by
       ) values (
         ${randomUUID()}, ${context.tenantSlug}, ${parsed.data.employeeId},
         ${(emp as any).name}, ${parsed.data.name}, ${parsed.data.componentType},
-        ${parsed.data.amountType}, ${parsed.data.amount}, ${parsed.data.isRecurring},
-        true, ${parsed.data.startPeriod ?? null}, ${parsed.data.endPeriod ?? null},
+        ${parsed.data.amountType}, ${parsed.data.amount},
+        ${parsed.data.percentOfComponents ? JSON.stringify(parsed.data.percentOfComponents) : null}::jsonb,
+        ${parsed.data.dependsOnPaymentDays ?? false},
+        ${parsed.data.isRecurring}, true, ${parsed.data.startPeriod ?? null}, ${parsed.data.endPeriod ?? null},
         ${parsed.data.notes ?? null}, ${context.userId}
       )
       returning *

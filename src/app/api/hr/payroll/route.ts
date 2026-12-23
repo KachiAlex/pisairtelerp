@@ -33,6 +33,9 @@ const createSchema = z.object({
       totalDeductions: z.number().min(0),
       grossPay: z.number().min(0),
       netPay: z.number(),
+      branchId: z.string().nullish(),
+      paymentDays: z.number().min(0).nullish(),
+      leaveWithoutPayDays: z.number().min(0).nullish(),
     })
   ),
   processedBy: z.string().optional(),

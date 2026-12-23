@@ -60,6 +60,10 @@ export interface EmployeeRecord {
   createdAt: string;
   updatedAt: string;
   portalPermissions: Record<string, boolean> | null;
+  /** Pay-band grade — maps to salary-structure grade for defaulting. */
+  grade: string | null;
+  /** Named holiday list override (employee > department > branch > tenant). */
+  holidayList: string | null;
 }
 
 // ============================================================================

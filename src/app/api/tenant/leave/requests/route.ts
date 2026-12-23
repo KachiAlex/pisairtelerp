@@ -124,7 +124,7 @@ export async function POST(request: NextRequest) {
 
     // Enforce the same entitlement cap as the other leave-creation paths —
     // before the row is inserted, not after. Holidays don't consume balance.
-    const days = await countLeaveDays(context.tenantSlug, parsed.data.startDate, parsed.data.endDate);
+    const days = await countLeaveDays(context.tenantSlug, parsed.data.startDate, parsed.data.endDate, parsed.data.employeeId);
     const year = new Date(parsed.data.startDate).getUTCFullYear();
     const cap = await checkLeaveBalanceAvailable({
       tenantSlug: context.tenantSlug,
@@ -167,7 +167,7 @@ export async function POST(request: NextRequest) {
     let approvalId: string | undefined;
     try {
       const [emp] = await sql`
-        select department_id from admin_employees
+        select department_id, branch_id from admin_employees
         where id = ${parsed.data.employeeId} and tenant_slug = ${context.tenantSlug} limit 1
       `;
       const { gateOrRun } = await import("@/lib/finance/gated-actions");
@@ -183,7 +183,7 @@ export async function POST(request: NextRequest) {
           endDate: parsed.data.endDate,
           days,
         },
-        { requestedBy: parsed.data.employeeId, departmentId: (emp as any)?.department_id ?? undefined }
+        { requestedBy: parsed.data.employeeId, departmentId: (emp as any)?.department_id ?? undefined, branchId: (emp as any)?.branch_id ?? undefined }
       );
       if (outcome.status === "pending") {
         approvalId = outcome.approvalId;

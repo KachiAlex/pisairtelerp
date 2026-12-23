@@ -73,7 +73,7 @@ export async function POST(request: NextRequest) {
   // Reject requests that exceed the employee's balance — shared helper so the
   // cap is enforced identically across admin, tenant, and portal paths.
   const { leaveType, startDate, endDate } = parsed.data;
-  const days = await countLeaveDays(parsed.data.tenantSlug, startDate, endDate);
+  const days = await countLeaveDays(parsed.data.tenantSlug, startDate, endDate, parsed.data.employeeId);
   const year = new Date(`${startDate}T00:00:00Z`).getUTCFullYear();
   try {
     const cap = await checkLeaveBalanceAvailable({
@@ -103,7 +103,7 @@ export async function POST(request: NextRequest) {
     try {
       const { sql } = await import("@/lib/sql-client");
       const [emp] = (await sql`
-        select department_id from admin_employees
+        select department_id, branch_id from admin_employees
         where id = ${parsed.data.employeeId} and tenant_slug = ${parsed.data.tenantSlug} limit 1
       `) as any[];
       const { gateOrRun } = await import("@/lib/finance/gated-actions");
@@ -119,7 +119,7 @@ export async function POST(request: NextRequest) {
           endDate: parsed.data.endDate,
           days,
         },
-        { requestedBy: parsed.data.employeeId, departmentId: emp?.department_id ?? undefined }
+        { requestedBy: parsed.data.employeeId, departmentId: emp?.department_id ?? undefined, branchId: emp?.branch_id ?? undefined }
       );
       if (outcome.status === "pending") {
         await sql`update admin_leave set approval_id = ${outcome.approvalId} where id = ${requestRecord.id}`;

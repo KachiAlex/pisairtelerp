@@ -80,15 +80,56 @@ await tryBlock(async () => {
   // Employee-side residual (custom deductions + unclassified statutory)
   const employeeResidual = Math.max(0, totalDeductions - paye - (Number(split?.pension_ee) || 0) - nhf - health);
 
-  const accrualLines = [
-    {
-      accountCode: "6300",
-      debitAmount: totalGross + employerCost,
-      creditAmount: 0,
+  // Per-branch costing (Diva Cakes model): expense + payable lines split by
+  // each employee's branch so branch P&L carries true labor cost. Entries
+  // stamped at generation; older runs fall back to the employee's current
+  // branch, then to a single unbranched line.
+  const branchRows = (await tryBlock(() => sql`
+    select
+      coalesce(e.branch_id, emp.branch_id) as branch_id,
+      coalesce(sum(e.gross_pay + coalesce(e.employer_cost,0)),0)::numeric(15,2) as expense,
+      coalesce(sum(e.net_pay),0)::numeric(15,2) as net
+    from admin_payroll_entries e
+    left join admin_employees emp
+      on emp.id = e.employee_id and emp.tenant_slug = e.tenant_slug
+    where e.tenant_slug = ${tenantSlug} and e.run_id = ${id}
+    group by 1
+  `).catch(() => [] as any[])) as any[];
+
+  const accrualLines: {
+    accountCode: string;
+    debitAmount: number;
+    creditAmount: number;
+    description: string;
+    branchId?: string;
+  }[] = [];
+  const branchGroups = branchRows.filter((b) => b.branch_id);
+  const unbranched = branchRows.filter((b) => !b.branch_id);
+  for (const g of branchGroups) {
+    const expense = Number(g.expense) || 0;
+    const net = Number(g.net) || 0;
+    accrualLines.push({
+      accountCode: "6300", debitAmount: expense, creditAmount: 0,
+      description: `Salaries & wages — payroll ${r.period}`, branchId: g.branch_id,
+    });
+    accrualLines.push({
+      accountCode: "2300", debitAmount: 0, creditAmount: net,
+      description: `Net payroll payable — ${r.period}`, branchId: g.branch_id,
+    });
+  }
+  const unbranchedExpense = unbranched.reduce((s, b) => s + (Number(b.expense) || 0), 0)
+    || (!branchGroups.length ? totalGross + employerCost : 0);
+  const unbranchedNet = unbranched.reduce((s, b) => s + (Number(b.net) || 0), 0)
+    || (!branchGroups.length ? totalNet : 0);
+  if (unbranchedExpense > 0) {
+    accrualLines.push({
+      accountCode: "6300", debitAmount: unbranchedExpense, creditAmount: 0,
       description: `Salaries & wages — payroll ${r.period}${employerCost > 0 ? " (incl. employer statutory)" : ""}`,
-    },
-    { accountCode: "2300", debitAmount: 0, creditAmount: totalNet, description: `Net payroll payable — ${r.period}` },
-  ];
+    });
+  }
+  if (unbranchedNet > 0) {
+    accrualLines.push({ accountCode: "2300", debitAmount: 0, creditAmount: unbranchedNet, description: `Net payroll payable — ${r.period}` });
+  }
   if (paye > 0) accrualLines.push({ accountCode: "2320", debitAmount: 0, creditAmount: paye, description: `PAYE tax payable — ${r.period}` });
   if (pensionTotal > 0) accrualLines.push({ accountCode: "2330", debitAmount: 0, creditAmount: pensionTotal, description: `Pension contributions payable — ${r.period}` });
   if (nhf > 0) accrualLines.push({ accountCode: "2340", debitAmount: 0, creditAmount: nhf, description: `NHF payable — ${r.period}` });

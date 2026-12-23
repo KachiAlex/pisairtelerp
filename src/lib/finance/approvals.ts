@@ -378,6 +378,39 @@ async function resolveDeptApprovers(tenantSlug: string, departmentId?: string | 
 }
 
 /**
+ * `role:branch_manager` → the branch's manager_user_id (tenant_branches).
+ * Diva Cakes routes branch-staff approvals to the area manager of the
+ * employee's branch — same resolution, keyed off the document's branch.
+ * Falls back to HOD-role employees assigned to that branch.
+ */
+async function resolveBranchApprovers(tenantSlug: string, branchId?: string | null): Promise<string[]> {
+  if (!branchId) return [];
+  try {
+    return await tryBlock(async () => {
+      const rows = await db.query<any>(
+        `select manager_user_id from tenant_branches
+         where tenant_slug = $1 and (id = $2 or code = $2) limit 1`,
+        [tenantSlug, branchId]
+      );
+      const managerId = rows.rows[0]?.manager_user_id;
+      if (managerId) return [String(managerId)];
+      const hods = await db.query<any>(
+        `select id from admin_employees
+         where tenant_slug = $1 and branch_id = $2
+           and lower(coalesce(role,'')) in ('hod','admin')
+           and status <> 'terminated'
+         order by id`,
+        [tenantSlug, branchId]
+      );
+      return hods.rows.map((r) => String(r.id));
+    });
+  } catch (err) {
+    console.error("resolveBranchApprovers failed:", err);
+    return [];
+  }
+}
+
+/**
  * Tenant-configured company officers (Managing Director, Chairman, …) live in
  * settings.approvals.officers as [{ title, userIds }]. Unlike dept managers —
  * who are scoped to the document's department — officers are company-wide
@@ -443,7 +476,9 @@ async function resolveChainApprovers(
     const roleKey = spec.slice(5);
     const resolved = roleKey === "dept_manager"
       ? await resolveDeptApprovers(tenantSlug, entityData.departmentId)
-      : await resolveOfficerApprovers(tenantSlug, roleKey);
+      : roleKey === "branch_manager"
+        ? await resolveBranchApprovers(tenantSlug, entityData.branchId)
+        : await resolveOfficerApprovers(tenantSlug, roleKey);
     if (resolved.length === 0) {
       // Nobody found — keep the placeholder so role-based callers can still act.
       out.push(step);

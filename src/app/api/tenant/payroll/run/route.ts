@@ -84,7 +84,7 @@ export async function POST(request: NextRequest) {
 
     const employees = await sql`
       select id, name, coalesce(salary, 0)::float as salary,
-             department_id, job_title
+             department_id, job_title, branch_id, grade
       from admin_employees
       where tenant_slug = ${context.tenantSlug} and status in ('active', 'invited')
       order by name asc
@@ -92,6 +92,35 @@ export async function POST(request: NextRequest) {
 
     if (!(employees as any[]).length) {
       return errorResponse("No employees to run payroll for", 400);
+    }
+
+    // Effective-dated compensation assignments (ERPNext SSA): the assignment
+    // in force at period end supplies base/variable and, when it names a
+    // salary structure, the structure's components expand here.
+    const { getCompensationMap, evaluateComponents } = await import("@/lib/hr/compensation");
+    const { ensureSalaryStructureTables } = await import("@/lib/hr/salary-structure");
+    await ensureSalaryStructureTables(sql);
+    const assignments = await getCompensationMap(
+      context.tenantSlug,
+      (employees as any[]).map((e) => e.id),
+      periodEnd
+    );
+    const structureIds = [...new Set(
+      [...assignments.values()].map((a) => a.structureId).filter(Boolean) as string[]
+    )];
+    const structureComps = new Map<string, any[]>();
+    if (structureIds.length) {
+      const rows = await sql`
+        select structure_id, name, component_type, amount_type, amount::float as amount,
+               percent_of_components, depends_on_payment_days
+        from admin_salary_structure_components
+        where tenant_slug = ${context.tenantSlug} and structure_id = any(${structureIds})
+      `;
+      for (const r of rows as any[]) {
+        const list = structureComps.get(r.structure_id) ?? [];
+        list.push(r);
+        structureComps.set(r.structure_id, list);
+      }
     }
 
     // Approved unpaid leave overlapping the period
@@ -122,7 +151,8 @@ export async function POST(request: NextRequest) {
 
     // Recurring salary components active for this period
     const components = await sql`
-      select employee_id, name, component_type, amount_type, amount::float as amount
+      select employee_id, name, component_type, amount_type, amount::float as amount,
+             percent_of_components, depends_on_payment_days
       from admin_employee_components
       where tenant_slug = ${context.tenantSlug} and is_active
         and (start_period is null or start_period <= ${period})
@@ -157,10 +187,15 @@ export async function POST(request: NextRequest) {
     }
 
     const entries = (employees as any[]).map((emp) => {
-      const baseSalary = emp.salary || 0;
+      // Assignment in force supplies base + variable; employees without one
+      // keep the legacy admin_employees.salary as base.
+      const assignment = assignments.get(emp.id);
+      const baseSalary = assignment ? assignment.baseAmount : (emp.salary || 0);
+      const variableAmount = assignment?.variableAmount ?? 0;
       const dailyRate = baseSalary / WORKING_DAYS_PER_MONTH;
 
       const unpaidDaysN = Math.min(unpaidDays.get(emp.id) ?? 0, WORKING_DAYS_PER_MONTH);
+      const paymentDays = Math.max(0, WORKING_DAYS_PER_MONTH - unpaidDaysN);
       const unpaidDeduction = Math.round(dailyRate * unpaidDaysN * 100) / 100;
       if (unpaidDaysN > 0) {
         extraAnomalies.push(
@@ -168,15 +203,37 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      let componentEarnings = 0;
-      let componentDeductions = 0;
-      for (const c of compsByEmp.get(emp.id) ?? []) {
-        const amt = c.amount_type === "percent_of_base"
-          ? Math.round(baseSalary * (c.amount / 100) * 100) / 100
-          : c.amount;
-        if (c.component_type === "earning") componentEarnings += amt;
-        else componentDeductions += amt;
-      }
+      // Component set = in-force structure's rows (when assigned) + the
+      // employee's own recurring rows, evaluated together so percent_of can
+      // reference names across both.
+      const structureRows = (assignment?.structureId && structureComps.get(assignment.structureId)) || [];
+      const rules = [
+        ...structureRows.map((c) => ({
+          name: c.name as string,
+          componentType: c.component_type as "earning" | "deduction",
+          amountType: c.amount_type as "fixed" | "percent_of_base" | "percent_of",
+          amount: c.amount as number,
+          percentOfComponents: (c.percent_of_components as string[] | null) ?? null,
+          dependsOnPaymentDays: c.depends_on_payment_days === true,
+        })),
+        ...(compsByEmp.get(emp.id) ?? []).map((c) => ({
+          name: c.name as string,
+          componentType: c.component_type as "earning" | "deduction",
+          amountType: c.amount_type as "fixed" | "percent_of_base" | "percent_of",
+          amount: c.amount as number,
+          percentOfComponents: (c.percent_of_components as string[] | null) ?? null,
+          dependsOnPaymentDays: c.depends_on_payment_days === true,
+        })),
+      ];
+      const evaluated = evaluateComponents(rules, {
+        base: baseSalary,
+        variable: variableAmount,
+        paymentDays,
+        workableDays: WORKING_DAYS_PER_MONTH,
+      });
+      for (const a of evaluated.anomalies) extraAnomalies.push(`${emp.name}: ${a}`);
+      const componentEarnings = evaluated.earnings.reduce((s, c) => s + c.amount, 0);
+      const componentDeductions = evaluated.deductions.reduce((s, c) => s + c.amount, 0);
 
       let adjBonus = 0;
       let adjDeduction = 0;
@@ -213,6 +270,9 @@ export async function POST(request: NextRequest) {
         employeeName: emp.name,
         department: emp.department_id,
         position: emp.job_title,
+        branchId: emp.branch_id ?? null,
+        paymentDays,
+        leaveWithoutPayDays: unpaidDaysN,
         baseSalary,
         transportAllowance: DEFAULT_CONFIG.transportAllowance + componentEarnings,
         housingAllowance: DEFAULT_CONFIG.housingAllowance,

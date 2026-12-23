@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
 
     const { leaveType, startDate, endDate, reason } = parsed.data;
     const { countLeaveDays } = await import("@/lib/hr/db");
-    const days = await countLeaveDays(session.tenantSlug, startDate, endDate);
+    const days = await countLeaveDays(session.tenantSlug, startDate, endDate, session.id);
     const year = new Date(startDate).getUTCFullYear();
 
     // Reject requests that exceed the remaining balance — shared helper keeps

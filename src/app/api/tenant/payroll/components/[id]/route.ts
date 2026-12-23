@@ -22,6 +22,8 @@ function mapComponent(r: any) {
     isActive: r.is_active,
     startPeriod: r.start_period,
     endPeriod: r.end_period,
+    percentOfComponents: r.percent_of_components ?? null,
+    dependsOnPaymentDays: r.depends_on_payment_days === true,
   };
 }
 
@@ -45,10 +47,16 @@ export async function PATCH(request: NextRequest, context: any) {
     }
     const isActive = typeof body?.isActive === "boolean" ? body.isActive : null;
     const endPeriod = typeof body?.endPeriod === "string" ? body.endPeriod : null;
+    const amountType = ["fixed", "percent_of_base", "percent_of"].includes(body?.amountType) ? body.amountType : null;
+    const percentOf = Array.isArray(body?.percentOfComponents) ? JSON.stringify(body.percentOfComponents) : null;
+    const dependsDays = typeof body?.dependsOnPaymentDays === "boolean" ? body.dependsOnPaymentDays : null;
 
     const [row] = await sql`
       update admin_employee_components set
         amount = coalesce(${amount}, amount),
+        amount_type = coalesce(${amountType}, amount_type),
+        percent_of_components = coalesce(${percentOf}::jsonb, percent_of_components),
+        depends_on_payment_days = coalesce(${dependsDays}, depends_on_payment_days),
         is_active = coalesce(${isActive}, is_active),
         end_period = coalesce(${endPeriod}, end_period),
         notes = coalesce(${body?.notes ?? null}, notes),

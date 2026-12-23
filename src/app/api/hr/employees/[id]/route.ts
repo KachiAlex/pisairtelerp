@@ -25,6 +25,8 @@ const updateSchema = z.object({
   bankName: z.string().optional(),
   bankAccountNumber: z.string().optional(),
   bankAccountName: z.string().optional(),
+  grade: z.string().max(60).optional(),
+  holidayList: z.string().max(80).optional(),
 });
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
