@@ -1,0 +1,1 @@
+{"data":[{"name":"All Territories","parent_territory":null,"is_group":1},{"name":"Nigeria","parent_territory":"All Territories","is_group":0},{"name":"Rest Of The World","parent_territory":"All Territories","is_group":0}]}

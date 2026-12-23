@@ -22,19 +22,37 @@ type Voucher = {
   allocationMethod: string; allocations: { sku: string; amount: number }[];
   status: string; createdAt: string;
 };
-type Register = { id: string; code: string; name: string; isActive: boolean; warehouseId: string | null };
-type Branch = { id: string; name: string };
+type Register = {
+  id: string; code: string; name: string; isActive: boolean;
+  warehouseId: string | null; branchId: string | null; allowedTenders: string[] | null;
+};
+type Branch = { id: string; name: string; code?: string | null };
+type Transfer = {
+  id: string; product_id: string; product_sku: string | null; quantity: number;
+  from_warehouse_id: string | null; to_warehouse_id: string | null;
+  from_location: string | null; to_location: string | null;
+  status: string; received_quantity: number; shortage_quantity: number;
+  in_transit_warehouse_id: string | null; created_at: string;
+};
+type TenantUser = { id: string; name: string; email: string };
+type BranchAssignment = { user_id: string; branch_id: string };
+
+const TENDER_METHODS = ["cash", "pos", "bank_transfer", "mobile_money", "store_credit"] as const;
 
 const emptyLcItem = () => ({ sku: "", quantity: "1", unitCost: "", allocatedAmount: "" });
 
 export default function WarehousesPage() {
   const { tenantSlug } = useTenantContext();
-  const [tab, setTab] = useState<"warehouses" | "stock" | "landed" | "registers">("warehouses");
+  const [tab, setTab] = useState<"warehouses" | "stock" | "transfers" | "landed" | "registers" | "access">("warehouses");
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [balances, setBalances] = useState<Balance[]>([]);
   const [vouchers, setVouchers] = useState<Voucher[]>([]);
   const [registers, setRegisters] = useState<Register[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [transfers, setTransfers] = useState<Transfer[]>([]);
+  const [users, setUsers] = useState<TenantUser[]>([]);
+  const [assignments, setAssignments] = useState<BranchAssignment[]>([]);
+  const [accessUserId, setAccessUserId] = useState("");
   const [stockFilter, setStockFilter] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,7 +69,10 @@ export default function WarehousesPage() {
     referenceId: "", chargeType: "freight", totalAmount: "", allocationMethod: "value",
   });
   const [lcItems, setLcItems] = useState([emptyLcItem()]);
-  const [regForm, setRegForm] = useState({ code: "", name: "", warehouseId: "" });
+  const [regForm, setRegForm] = useState({ code: "", name: "", warehouseId: "", branchId: "", tenders: [] as string[] });
+  const [editReg, setEditReg] = useState<Register | null>(null);
+  const [trForm, setTrForm] = useState({ productId: "", quantity: "", fromWarehouseId: "", toWarehouseId: "" });
+  const [receiveForm, setReceiveForm] = useState<Record<string, { qty: string; action: "variance" | "return" }>>({});
 
   const qs = () => `tenantSlug=${encodeURIComponent(tenantSlug)}`;
 
@@ -60,18 +81,26 @@ export default function WarehousesPage() {
     setLoading(true); setError(null);
     try {
       const stockParams = stockFilter ? `&warehouseId=${stockFilter}` : "";
-      const [w, b, v, r, br] = await Promise.all([
+      const [w, b, v, r, br, t, u, a] = await Promise.all([
         fetch(`/api/inventory/warehouses?${qs()}`).then((x) => x.json()),
         fetch(`/api/inventory/warehouses/stock?${qs()}${stockParams}`).then((x) => x.json()),
         fetch(`/api/inventory/landed-cost?${qs()}`).then((x) => x.json()),
         fetch(`/api/pos/registers?${qs()}&all=1`).then((x) => x.json()),
         fetch(`/api/finance/branches?${qs()}`).then((x) => x.json()).catch(() => ({})),
+        fetch(`/api/inventory/stock-transfers?${qs()}`).then((x) => x.json()).catch(() => ({})),
+        fetch(`/api/tenant/users?${qs()}`).then((x) => x.json()).catch(() => ({})),
+        fetch(`/api/finance/branches/access?${qs()}`).then((x) => x.json()).catch(() => ({})),
       ]);
       setWarehouses(w.warehouses ?? []);
       setBalances(b.balances ?? []);
       setVouchers(v.vouchers ?? []);
       setRegisters(r.registers ?? []);
       setBranches(br.branches ?? []);
+      setTransfers(t.transfers ?? []);
+      setUsers((u.users ?? []).map((x: any) => ({ id: x.id, name: x.name, email: x.email })));
+      setAssignments(
+        (a.assignments ?? []).map((x: any) => ({ user_id: x.userId, branch_id: x.branchId }))
+      );
       if (w.error) setError(w.error);
     } catch (e: any) { setError(e.message); } finally { setLoading(false); }
   };
@@ -93,7 +122,8 @@ export default function WarehousesPage() {
 
   const TABS = [
     ["warehouses", "Warehouses", WarehouseIcon], ["stock", "Stock by warehouse", Boxes],
-    ["landed", "Landed cost", Truck], ["registers", "POS registers", MonitorSmartphone],
+    ["transfers", "Stock transfers", Truck], ["landed", "Landed cost", Truck],
+    ["registers", "POS registers", MonitorSmartphone], ["access", "Branch access", AlertCircle],
   ] as const;
 
   return (
@@ -120,7 +150,7 @@ export default function WarehousesPage() {
             </button>
           )}
           {tab === "registers" && (
-            <button onClick={() => setShowReg(true)}
+            <button onClick={() => { setEditReg(null); setRegForm({ code: "", name: "", warehouseId: "", branchId: "", tenders: [] }); setShowReg(true); }}
               className="flex items-center gap-1.5 rounded bg-emerald-600 px-3 py-1.5 text-sm hover:bg-emerald-500">
               <Plus className="h-4 w-4" /> New register
             </button>
@@ -218,6 +248,186 @@ export default function WarehousesPage() {
         </div>
       )}
 
+      {tab === "transfers" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-end gap-2 rounded border border-theme-border p-4">
+            <input className="rounded bg-theme-muted px-3 py-2 text-sm w-48" placeholder="Product id / SKU"
+              value={trForm.productId} onChange={(e) => setTrForm({ ...trForm, productId: e.target.value })} />
+            <input type="number" className="rounded bg-theme-muted px-3 py-2 text-sm w-28" placeholder="Qty"
+              value={trForm.quantity} onChange={(e) => setTrForm({ ...trForm, quantity: e.target.value })} />
+            <select className="rounded bg-theme-muted px-3 py-2 text-sm" value={trForm.fromWarehouseId}
+              onChange={(e) => setTrForm({ ...trForm, fromWarehouseId: e.target.value })}>
+              <option value="">From warehouse…</option>
+              {warehouses.filter((w) => !w.is_group && w.type !== "transit").map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+            <span className="text-theme-text-secondary pb-2">→</span>
+            <select className="rounded bg-theme-muted px-3 py-2 text-sm" value={trForm.toWarehouseId}
+              onChange={(e) => setTrForm({ ...trForm, toWarehouseId: e.target.value })}>
+              <option value="">To warehouse…</option>
+              {warehouses.filter((w) => !w.is_group && w.type !== "transit").map((w) => (
+                <option key={w.id} value={w.id}>{w.name}</option>
+              ))}
+            </select>
+            <button disabled={busy || !trForm.productId || !Number(trForm.quantity) || !trForm.fromWarehouseId || !trForm.toWarehouseId}
+              onClick={() => void post(`/api/inventory/stock-transfers?${qs()}`, {
+                productId: trForm.productId, quantity: Number(trForm.quantity),
+                fromWarehouseId: trForm.fromWarehouseId, toWarehouseId: trForm.toWarehouseId,
+              }, "Transfer created — dispatch it to move the goods", () => setTrForm({ productId: "", quantity: "", fromWarehouseId: "", toWarehouseId: "" }))}
+              className="rounded bg-emerald-600 px-3 py-2 text-sm hover:bg-emerald-500 disabled:opacity-50">
+              New transfer
+            </button>
+          </div>
+
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-theme-text-secondary">
+                {["Product", "Qty", "Lane", "Status", "In transit", ""].map((h) => (
+                  <th key={h} className="px-3 py-2">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {transfers.map((t) => {
+                const whName = (id: string | null) => warehouses.find((w) => w.id === id)?.name ?? id ?? "—";
+                const outstanding = Number(t.quantity) - Number(t.received_quantity ?? 0);
+                const rf = receiveForm[t.id] ?? { qty: String(outstanding), action: "variance" as const };
+                const setRf = (patch: Partial<typeof rf>) =>
+                  setReceiveForm({ ...receiveForm, [t.id]: { ...rf, ...patch } });
+                return (
+                  <tr key={t.id} className="border-t border-theme-border align-top">
+                    <td className="px-3 py-2 font-mono text-xs">{t.product_sku ?? t.product_id}</td>
+                    <td className="px-3 py-2">{t.quantity}
+                      {Number(t.shortage_quantity ?? 0) > 0 && (
+                        <span className="ml-1 text-xs text-rose-400">(−{t.shortage_quantity} short)</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-theme-text-secondary">
+                      {whName(t.from_warehouse_id) ?? t.from_location} → {whName(t.to_warehouse_id) ?? t.to_location}
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className={`rounded px-2 py-0.5 text-xs ${
+                        t.status === "completed" ? "bg-emerald-500/15 text-emerald-400"
+                        : t.status === "cancelled" ? "bg-theme-muted/15 text-theme-text-secondary"
+                        : "bg-amber-500/15 text-amber-400"}`}>
+                        {t.status.replace(/_/g, " ")}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-theme-text-secondary">
+                      {t.in_transit_warehouse_id ? whName(t.in_transit_warehouse_id) : "—"}
+                    </td>
+                    <td className="px-3 py-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {t.status === "pending" && (
+                          <button disabled={busy}
+                            onClick={() => void post(`/api/inventory/stock-transfers?${qs()}&id=${t.id}&action=dispatch`, {}, "Dispatched — goods in transit", undefined, "PATCH")}
+                            className="rounded bg-sky-700 px-2 py-1 text-xs hover:bg-sky-600">Dispatch</button>
+                        )}
+                        {["dispatched", "partially_received"].includes(t.status) && (
+                          <>
+                            <input type="number" className="w-20 rounded bg-theme-muted px-2 py-1 text-xs"
+                              value={rf.qty} onChange={(e) => setRf({ qty: e.target.value })} />
+                            <select className="rounded bg-theme-muted px-1.5 py-1 text-xs" value={rf.action}
+                              onChange={(e) => setRf({ action: e.target.value as "variance" | "return" })}>
+                              <option value="variance">short → variance</option>
+                              <option value="return">short → return</option>
+                            </select>
+                            <button disabled={busy}
+                              onClick={() => void post(`/api/inventory/stock-transfers?${qs()}&id=${t.id}&action=receive`, {
+                                receivedQuantity: Number(rf.qty) || outstanding, final: true, shortageAction: rf.action,
+                              }, "Received", undefined, "PATCH")}
+                              className="rounded bg-emerald-700 px-2 py-1 text-xs hover:bg-emerald-600">Receive</button>
+                          </>
+                        )}
+                        {t.status !== "completed" && t.status !== "cancelled" && (
+                          <button disabled={busy}
+                            onClick={() => void post(`/api/inventory/stock-transfers?${qs()}&id=${t.id}&action=cancel`, {}, "Transfer cancelled", undefined, "PATCH")}
+                            className="text-xs text-rose-400 hover:underline">Cancel</button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+              {transfers.length === 0 && !loading && (
+                <tr><td colSpan={6} className="px-3 py-6 text-center text-theme-text-tertiary">
+                  No transfers — create one to move stock between warehouses via the transit lane.
+                </td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === "access" && (
+        <div className="space-y-4 max-w-3xl">
+          <p className="text-sm text-theme-text-secondary">
+            Restrict a user to specific branches (ERPNext User Permission on Cost Center).
+            A user with assignments can only create documents and post journals for those
+            branches; no assignments = unrestricted.
+          </p>
+          <div className="flex items-end gap-2 rounded border border-theme-border p-4">
+            <label className="text-xs text-theme-text-secondary">User
+              <select className="w-72 rounded bg-theme-muted px-3 py-2 text-sm block mt-1"
+                value={accessUserId} onChange={(e) => setAccessUserId(e.target.value)}>
+                <option value="">Select user…</option>
+                {users.map((u) => <option key={u.id} value={u.id}>{u.name ?? u.email} ({u.email})</option>)}
+              </select>
+            </label>
+          </div>
+          {accessUserId && (
+            <div className="rounded border border-theme-border p-4 space-y-2">
+              <div className="text-xs text-theme-text-secondary">Allowed branches (none checked = unrestricted)</div>
+              {branches.map((b) => {
+                const checked = assignments.some((a) => a.user_id === accessUserId && a.branch_id === b.id);
+                return (
+                  <label key={b.id} className="flex items-center gap-2 text-sm">
+                    <input type="checkbox" checked={checked}
+                      onChange={(e) => {
+                        setAssignments(e.target.checked
+                          ? [...assignments, { user_id: accessUserId, branch_id: b.id }]
+                          : assignments.filter((a) => !(a.user_id === accessUserId && a.branch_id === b.id)));
+                      }} />
+                    {b.name} {b.code ? <span className="text-xs text-theme-text-tertiary">({b.code})</span> : null}
+                  </label>
+                );
+              })}
+              <button disabled={busy}
+                onClick={() => void post(`/api/finance/branches/access?${qs()}`, {
+                  userId: accessUserId,
+                  branchIds: assignments.filter((a) => a.user_id === accessUserId).map((a) => a.branch_id),
+                }, "Branch access saved")}
+                className="mt-2 rounded bg-emerald-600 px-3 py-1.5 text-sm hover:bg-emerald-500 disabled:opacity-50">
+                Save access
+              </button>
+            </div>
+          )}
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs text-theme-text-secondary">
+                <th className="px-3 py-2">User</th><th className="px-3 py-2">Restricted to</th>
+              </tr>
+            </thead>
+            <tbody>
+              {[...new Set(assignments.map((a) => a.user_id))].map((uid) => {
+                const u = users.find((x) => x.id === uid);
+                return (
+                  <tr key={uid} className="border-t border-theme-border">
+                    <td className="px-3 py-2">{u?.name ?? u?.email ?? uid}</td>
+                    <td className="px-3 py-2 text-theme-text-secondary">
+                      {assignments.filter((a) => a.user_id === uid)
+                        .map((a) => branches.find((b) => b.id === a.branch_id)?.name ?? a.branch_id)
+                        .join(", ")}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {tab === "landed" && (
         <table className="w-full text-sm">
           <thead>
@@ -256,7 +466,7 @@ export default function WarehousesPage() {
         <table className="w-full text-sm">
           <thead>
             <tr className="text-left text-xs text-theme-text-secondary">
-              {["Code", "Name", "Warehouse", "Status", ""].map((h) => (
+              {["Code", "Name", "Warehouse", "Branch", "Tenders", "Status", ""].map((h) => (
                 <th key={h} className="px-3 py-2">{h}</th>
               ))}
             </tr>
@@ -269,17 +479,32 @@ export default function WarehousesPage() {
                 <td className="px-3 py-2 text-theme-text-secondary">
                   {warehouses.find((w) => w.id === r.warehouseId)?.name ?? "—"}
                 </td>
+                <td className="px-3 py-2 text-theme-text-secondary">
+                  {branches.find((b) => b.id === r.branchId)?.name ?? "—"}
+                </td>
+                <td className="px-3 py-2 text-xs text-theme-text-secondary">
+                  {r.allowedTenders?.length ? r.allowedTenders.join(", ") : "all"}
+                </td>
                 <td className="px-3 py-2">
                   <span className={`rounded px-2 py-0.5 text-xs ${r.isActive ? "bg-emerald-500/15 text-emerald-400" : "bg-theme-muted/15 text-theme-text-secondary"}`}>
                     {r.isActive ? "active" : "inactive"}
                   </span>
                 </td>
                 <td className="px-3 py-2">
-                  <button disabled={busy}
-                    onClick={() => void post(`/api/pos/registers?${qs()}`, { id: r.id, isActive: !r.isActive }, `Register ${r.isActive ? "deactivated" : "activated"}`, undefined, "PATCH")}
-                    className="text-xs text-sky-400 hover:underline">
-                    {r.isActive ? "Deactivate" : "Activate"}
-                  </button>
+                  <div className="flex gap-2">
+                    <button disabled={busy}
+                      onClick={() => {
+                        setEditReg(r);
+                        setRegForm({ code: r.code, name: r.name, warehouseId: r.warehouseId ?? "", branchId: r.branchId ?? "", tenders: r.allowedTenders ?? [] });
+                        setShowReg(true);
+                      }}
+                      className="text-xs text-theme-text-secondary hover:underline">Edit</button>
+                    <button disabled={busy}
+                      onClick={() => void post(`/api/pos/registers?${qs()}`, { id: r.id, isActive: !r.isActive }, `Register ${r.isActive ? "deactivated" : "activated"}`, undefined, "PATCH")}
+                      className="text-xs text-sky-400 hover:underline">
+                      {r.isActive ? "Deactivate" : "Activate"}
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -435,11 +660,11 @@ export default function WarehousesPage() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-theme-overlay">
           <div className="w-full max-w-sm rounded-lg border border-theme-border bg-theme-surface p-5 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">New POS register</h2>
-              <button onClick={() => setShowReg(false)}><X className="h-4 w-4" /></button>
+              <h2 className="font-semibold">{editReg ? "Edit POS register" : "New POS register"}</h2>
+              <button onClick={() => { setShowReg(false); setEditReg(null); }}><X className="h-4 w-4" /></button>
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input className="rounded bg-theme-muted px-3 py-2 text-sm uppercase" placeholder="Code (TILL-2)"
+              <input className="rounded bg-theme-muted px-3 py-2 text-sm uppercase" placeholder="Code (TILL-2)" disabled={Boolean(editReg)}
                 value={regForm.code} onChange={(e) => setRegForm({ ...regForm, code: e.target.value.toUpperCase() })} />
               <input className="rounded bg-theme-muted px-3 py-2 text-sm" placeholder="Name"
                 value={regForm.name} onChange={(e) => setRegForm({ ...regForm, name: e.target.value })} />
@@ -448,18 +673,52 @@ export default function WarehousesPage() {
               <select className="w-full rounded bg-theme-muted px-3 py-2 text-sm"
                 value={regForm.warehouseId} onChange={(e) => setRegForm({ ...regForm, warehouseId: e.target.value })}>
                 <option value="">Default</option>
-                {warehouses.filter((w) => !w.is_group).map((w) => (
+                {warehouses.filter((w) => !w.is_group && w.type !== "transit").map((w) => (
                   <option key={w.id} value={w.id}>{w.name}</option>
                 ))}
               </select>
             </label>
+            <label className="block text-xs text-theme-text-secondary">Branch (imposes the sales branch)
+              <select className="w-full rounded bg-theme-muted px-3 py-2 text-sm"
+                value={regForm.branchId} onChange={(e) => setRegForm({ ...regForm, branchId: e.target.value })}>
+                <option value="">None</option>
+                {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+              </select>
+            </label>
+            <div className="block text-xs text-theme-text-secondary">Allowed tenders (none checked = all)
+              <div className="mt-1 flex flex-wrap gap-3">
+                {TENDER_METHODS.map((m) => (
+                  <label key={m} className="flex items-center gap-1.5 text-sm">
+                    <input type="checkbox" checked={regForm.tenders.includes(m)}
+                      onChange={(e) => setRegForm({
+                        ...regForm,
+                        tenders: e.target.checked ? [...regForm.tenders, m] : regForm.tenders.filter((x) => x !== m),
+                      })} />
+                    {m.replace(/_/g, " ")}
+                  </label>
+                ))}
+              </div>
+            </div>
             <button disabled={busy || !regForm.code || !regForm.name}
-              onClick={() => void post(`/api/pos/registers?${qs()}`, {
-                code: regForm.code, name: regForm.name,
-                warehouseId: regForm.warehouseId || undefined,
-              }, "Register created", () => setShowReg(false))}
+              onClick={() => {
+                if (editReg) {
+                  void post(`/api/pos/registers?${qs()}`, {
+                    id: editReg.id, name: regForm.name,
+                    warehouseId: regForm.warehouseId || null,
+                    branchId: regForm.branchId || null,
+                    allowedTenders: regForm.tenders,
+                  }, "Register updated", () => { setShowReg(false); setEditReg(null); setRegForm({ code: "", name: "", warehouseId: "", branchId: "", tenders: [] }); }, "PATCH");
+                } else {
+                  void post(`/api/pos/registers?${qs()}`, {
+                    code: regForm.code, name: regForm.name,
+                    warehouseId: regForm.warehouseId || undefined,
+                    branchId: regForm.branchId || undefined,
+                    allowedTenders: regForm.tenders.length ? regForm.tenders : undefined,
+                  }, "Register created", () => setShowReg(false));
+                }
+              }}
               className="w-full rounded bg-emerald-600 py-2 text-sm hover:bg-emerald-500 disabled:opacity-50">
-              {busy ? "Saving…" : "Create register"}
+              {busy ? "Saving…" : editReg ? "Save register" : "Create register"}
             </button>
           </div>
         </div>

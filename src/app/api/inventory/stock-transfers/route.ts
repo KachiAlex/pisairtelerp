@@ -5,28 +5,7 @@ import { db } from "@/lib/sql-client";
 import { getPagination } from "@/lib/pagination";
 
 import { requireModuleAccess } from "@/lib/api-auth";
-
-async function ensureTransferTable() {
-  await db.query(`
-    create table if not exists inventory_stock_transfers (
-      id text primary key,
-      tenant_slug text not null,
-      product_id text not null,
-      quantity integer not null,
-      from_location text not null,
-      to_location text not null,
-      status text not null default 'pending' check (status in ('pending','completed','cancelled')),
-      created_at timestamptz default now(),
-      completed_at timestamptz
-    )
-  `);
-  await db.query(`alter table if exists inventory_stock_transfers add column if not exists from_warehouse_id text`);
-  await db.query(`alter table if exists inventory_stock_transfers add column if not exists to_warehouse_id text`);
-  await db.query(`alter table if exists inventory_stock_transfers add column if not exists product_sku text`);
-  await db.query(`alter table if exists inventory_stock_transfers add column if not exists serial_nos jsonb`);
-  await db.query(`alter table if exists inventory_stock_transfers add column if not exists lot_no text`);
-  await db.query(`create index if not exists idx_stock_transfers_tenant on inventory_stock_transfers (tenant_slug)`);
-}
+import { ensureStockTransferTables as ensureTransferTable } from "@/lib/inventory/transfers";
 
 export async function GET(request: NextRequest) {
     const _scope = await requireModuleAccess(request, "inventory", "read");
@@ -38,6 +17,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     const tenantSlug = context.tenantSlug;
     const productId = searchParams.get("productId");
+    const status = searchParams.get("status");
     const { limit, offset } = getPagination(request);
 
     const params: any[] = [tenantSlug];
@@ -45,6 +25,12 @@ export async function GET(request: NextRequest) {
     if (productId) {
       params.push(productId);
       where += ` and product_id = $${params.length}`;
+    }
+    if (status === "in-transit") {
+      where += ` and status in ('dispatched','partially_received')`;
+    } else if (status) {
+      params.push(status);
+      where += ` and status = $${params.length}`;
     }
 
     const transfers = (await db.query(
@@ -157,8 +143,9 @@ export async function PATCH(request: NextRequest) {
     const action = searchParams.get("action");
     const tenantSlug = context.tenantSlug;
 
-    if (!id || (action !== "complete" && action !== "cancel")) {
-      return NextResponse.json({ error: "id and action=complete|cancel are required" }, { status: 400 });
+    // complete is the legacy alias for dispatch — same gated transition.
+    if (!id || !["complete", "dispatch", "receive", "cancel"].includes(action ?? "")) {
+      return NextResponse.json({ error: "id and action=dispatch|receive|cancel are required" }, { status: 400 });
     }
 
     const transfer = (await db.query(
@@ -168,12 +155,12 @@ export async function PATCH(request: NextRequest) {
     if (!transfer) {
       return NextResponse.json({ error: "Transfer not found" }, { status: 404 });
     }
-    if (transfer.status !== "pending") {
-      return NextResponse.json({ error: `Transfer is already ${transfer.status}` }, { status: 409 });
-    }
 
-    if (action === "complete") {
-      // Goods only move at completion — gate it on value against
+    if (action === "complete" || action === "dispatch") {
+      if (transfer.status !== "pending") {
+        return NextResponse.json({ error: `Transfer is already ${transfer.status}` }, { status: 409 });
+      }
+      // Goods leave the source warehouse at dispatch — gate it on value against
       // settings.approvals.stockTransferMinAmount or an inventory-matrix band.
       const product = (await db.query(
         `select sku, name, unit_cost from inventory_products where id = $1 and tenant_slug = $2`,
@@ -207,11 +194,20 @@ export async function PATCH(request: NextRequest) {
       return NextResponse.json({ transfer: outcome.result });
     }
 
-    const updated = (await db.query(
-      `update inventory_stock_transfers set status = 'cancelled', completed_at = now() where id = $1 and tenant_slug = $2 returning *`,
-      [id, tenantSlug]
-    )).rows[0];
+    if (action === "receive") {
+      const body = await request.json().catch(() => ({}));
+      const { receiveTransfer } = await import("@/lib/inventory/transfers");
+      const updated = await receiveTransfer(tenantSlug, id, {
+        receivedQuantity: body?.receivedQuantity !== undefined ? Number(body.receivedQuantity) : undefined,
+        final: Boolean(body?.final),
+        shortageAction: body?.shortageAction === "return" ? "return" : "variance",
+        userId: _scope.user.id,
+      });
+      return NextResponse.json({ transfer: updated });
+    }
 
+    const { cancelTransfer } = await import("@/lib/inventory/transfers");
+    const updated = await cancelTransfer(tenantSlug, id, _scope.user.id);
     return NextResponse.json({ transfer: updated });
   } catch (error) {
     console.error("Error updating transfer:", error);

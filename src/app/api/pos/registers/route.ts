@@ -19,6 +19,7 @@ const schema = z.object({
   name: z.string().min(1).max(120),
   warehouseId: z.string().optional(),
   branchId: z.string().optional(),
+  allowedTenders: z.array(z.string().min(1)).optional(),
 });
 
 export async function POST(request: NextRequest) {
@@ -52,6 +53,9 @@ export async function PATCH(request: NextRequest) {
       name: body.name,
       warehouseId: body.warehouseId,
       branchId: body.branchId,
+      ...(body.allowedTenders !== undefined
+        ? { allowedTenders: Array.isArray(body.allowedTenders) ? body.allowedTenders.map(String) : null }
+        : {}),
     });
     return NextResponse.json({ ok: true, register });
   } catch (err: any) {

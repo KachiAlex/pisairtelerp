@@ -370,6 +370,74 @@ export async function runReorderScan(tenantSlug: string) {
   return { triggered: created.length, materialRequests: created };
 }
 
+/**
+ * Replenishment lanes (ERPNext branch→central-kitchen Material Transfer
+ * demand): open transfer-MR items grouped by destination warehouse, each with
+ * availability at the chosen source warehouse so a dispatcher can see "who
+ * needs what, and can the source cover it" in one view.
+ */
+export async function transferLanes(tenantSlug: string, sourceWarehouseId?: string) {
+  await ensureMaterialRequestTables();
+  const { getOrCreateDefaultWarehouse, getWarehouse, ensureWarehouseTables } = await import("./warehouses");
+  await ensureWarehouseTables();
+  const source = sourceWarehouseId
+    ? await getWarehouse(tenantSlug, sourceWarehouseId)
+    : await getOrCreateDefaultWarehouse(tenantSlug);
+  if (!source) throw new Error(`Source warehouse ${sourceWarehouseId} not found`);
+
+  const rows = (await db.query(
+    `SELECT i.id AS item_id, i.product_id, i.product_name, i.quantity, i.ordered_quantity,
+            i.warehouse_id AS dest_warehouse_id, w.code AS dest_code, w.name AS dest_name,
+            m.id AS mr_id, m.mr_number, m.status, m.required_by
+     FROM material_request_items i
+     JOIN material_requests m ON m.id = i.material_request_id
+     LEFT JOIN inventory_warehouses w ON w.id = i.warehouse_id
+     WHERE m.tenant_slug = $1 AND m.request_type = 'transfer'
+       AND m.status IN ('draft','open','partially_ordered')
+       AND i.quantity > i.ordered_quantity
+     ORDER BY i.warehouse_id NULLS LAST, i.product_id`,
+    [tenantSlug]
+  )).rows;
+
+  const skus = [...new Set(rows.map((r) => r.product_id))];
+  const avail = new Map<string, number>();
+  if (skus.length) {
+    const balances = (await db.query(
+      `SELECT product_sku, quantity FROM inventory_stock_balances
+       WHERE tenant_slug = $1 AND warehouse_id = $2 AND product_sku = ANY($3)`,
+      [tenantSlug, source.id, skus]
+    )).rows;
+    for (const b of balances) avail.set(b.product_sku, Number(b.quantity));
+  }
+
+  const lanes = new Map<string, { warehouseId: string | null; warehouseCode: string | null; warehouseName: string; items: any[] }>();
+  for (const r of rows) {
+    const key = r.dest_warehouse_id ?? "default";
+    if (!lanes.has(key)) {
+      lanes.set(key, {
+        warehouseId: r.dest_warehouse_id,
+        warehouseCode: r.dest_code,
+        warehouseName: r.dest_name ?? "Default warehouse",
+        items: [],
+      });
+    }
+    const pending = Number(r.quantity) - Number(r.ordered_quantity);
+    lanes.get(key)!.items.push({
+      itemId: r.item_id,
+      mrId: r.mr_id,
+      mrNumber: r.mr_number,
+      mrStatus: r.status,
+      requiredBy: r.required_by,
+      productSku: r.product_id,
+      productName: r.product_name,
+      pendingQuantity: pending,
+      sourceAvailable: avail.get(r.product_id) ?? 0,
+      shortAtSource: pending > (avail.get(r.product_id) ?? 0),
+    });
+  }
+  return { sourceWarehouse: { id: source.id, code: source.code, name: source.name }, lanes: [...lanes.values()] };
+}
+
 function mapMr(row: any) {
   return {
     id: row.id,

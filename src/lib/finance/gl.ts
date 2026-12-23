@@ -666,6 +666,20 @@ async function nextJournalNumber(
   return `${prefix}-${fiscalYear}-${String(seq).padStart(5, "0")}`;
 }
 
+/**
+ * Generic document numbering on the same journal_sequences backbone —
+ * `<PREFIX>-<fiscalYear>-<seq>` with the sequence keyed on (tenant, prefix,
+ * fy). Used for non-JE docs (invoices) that take the branch-series toggle.
+ */
+export async function nextDocumentNumber(
+  tenantSlug: string,
+  prefix: string,
+  fiscalYear: number
+): Promise<string> {
+  const q: QueryFn = async (text, params) => (await db.query(text, params)).rows;
+  return nextJournalNumber(q, tenantSlug, prefix, fiscalYear);
+}
+
 // ---------------------------------------------------------------------------
 // Core poster
 // ---------------------------------------------------------------------------

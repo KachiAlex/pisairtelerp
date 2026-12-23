@@ -9,7 +9,7 @@ const fmt = (n: number) => `₦${Number(n || 0).toLocaleString("en-NG", { minimu
 const inputCls = "rounded bg-theme-muted px-3 py-2 text-sm w-full";
 const btnCls = "flex items-center gap-1.5 rounded bg-sky-600 px-3 py-1.5 text-sm hover:bg-sky-500 disabled:opacity-50";
 
-type Tab = "pegged" | "cheques" | "tax-packs" | "run-logs";
+type Tab = "pegged" | "cheques" | "tax-packs" | "run-logs" | "settings";
 
 export default function MoreFinancePage() {
   const { tenantSlug } = useTenantContext();
@@ -39,10 +39,10 @@ export default function MoreFinancePage() {
         <p className="text-sm text-theme-text-secondary">Pegged currencies, cheque printing, regional tax packs, and process run logs.</p>
       </div>
       <div className="flex gap-1 border-b border-theme-border overflow-x-auto">
-        {(["pegged", "cheques", "tax-packs", "run-logs"] as Tab[]).map((t) => (
+        {(["pegged", "cheques", "tax-packs", "run-logs", "settings"] as Tab[]).map((t) => (
           <button key={t} onClick={() => { setTab(t); setError(null); setMsg(null); }}
             className={`px-3 py-2 text-sm whitespace-nowrap ${tab === t ? "border-b-2 border-sky-500 text-sky-400" : "text-theme-text-secondary hover:text-theme-text-primary"}`}>
-            {{ pegged: "Pegged Currencies", cheques: "Cheque Printing", "tax-packs": "Tax Packs", "run-logs": "Run Logs" }[t]}
+            {{ pegged: "Pegged Currencies", cheques: "Cheque Printing", "tax-packs": "Tax Packs", "run-logs": "Run Logs", settings: "Accounts Settings" }[t]}
           </button>
         ))}
       </div>
@@ -53,6 +53,88 @@ export default function MoreFinancePage() {
       {tab === "cheques" && <ChequesTab tenantSlug={tenantSlug} post={post} busy={busy} />}
       {tab === "tax-packs" && <TaxPacksTab tenantSlug={tenantSlug} post={post} busy={busy} />}
       {tab === "run-logs" && <RunLogsTab tenantSlug={tenantSlug} />}
+      {tab === "settings" && <SettingsTab tenantSlug={tenantSlug} />}
+    </div>
+  );
+}
+
+/** ERPNext "Accounts Settings" — the per-company posting-policy toggles. */
+function SettingsTab({ tenantSlug }: { tenantSlug: string }) {
+  const [s, setS] = useState<any>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [busyS, setBusyS] = useState(false);
+  const load = useCallback(async () => {
+    const j = await (await fetch(`/api/finance/settings?tenantSlug=${encodeURIComponent(tenantSlug)}`)).json();
+    if (j.success) setS(j.data); else setErr(j.error);
+  }, [tenantSlug]);
+  useEffect(() => { void load(); }, [load]);
+  if (!s) return err ? <div className="text-rose-400 text-sm">{err}</div> : <div className="text-sm text-theme-text-secondary">Loading…</div>;
+
+  const save = async (patch: Record<string, unknown>) => {
+    setBusyS(true); setErr(null); setSaved(false);
+    try {
+      const res = await fetch("/api/finance/settings", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tenantSlug, ...patch }),
+      });
+      const j = await res.json();
+      if (!j.success) throw new Error(j.error);
+      setS(j.data); setSaved(true);
+    } catch (e: any) { setErr(e.message); } finally { setBusyS(false); }
+  };
+
+  const Toggle = ({ field, label, hint }: { field: string; label: string; hint: string }) => (
+    <label className="flex items-start gap-3 rounded border border-theme-border p-4">
+      <input type="checkbox" className="mt-1" disabled={busyS}
+        checked={Boolean(s[field])}
+        onChange={(e) => void save({ [field]: e.target.checked })} />
+      <span>
+        <span className="block text-sm font-medium">{label}</span>
+        <span className="block text-xs text-theme-text-secondary">{hint}</span>
+      </span>
+    </label>
+  );
+
+  return (
+    <div className="max-w-2xl space-y-3">
+      {err && <div className="text-rose-400 text-sm">{err}</div>}
+      {saved && <div className="text-emerald-400 text-sm">Saved</div>}
+      <Toggle field="requireBranch" label="Require branch on GL postings"
+        hint="Reject any journal that resolves no branch dimension — the 'nothing posts dimension-less' rule." />
+      <Toggle field="branchJournalSeries" label="Branch-stamped journal numbers"
+        hint="JV-<BRANCH>-<fy>-<seq> instead of a shared JV series — matches ERPNext DC-SINV-<BRANCH> numbering." />
+      <Toggle field="branchInvoiceSeries" label="Branch-stamped invoice numbers"
+        hint="SINV-<BRANCH>-<fy>-<seq> when invoice numbers are server-generated." />
+      <label className="flex items-start gap-3 rounded border border-theme-border p-4">
+        <select className="rounded bg-theme-muted px-3 py-2 text-sm mt-1" disabled={busyS}
+          value={s.creditCheckMode}
+          onChange={(e) => void save({ creditCheckMode: e.target.value })}>
+          <option value="block">block</option><option value="warn">warn</option><option value="off">off</option>
+        </select>
+        <span>
+          <span className="block text-sm font-medium">Credit-limit check</span>
+          <span className="block text-xs text-theme-text-secondary">How invoice issues treat customers over their credit limit.</span>
+        </span>
+      </label>
+      <label className="flex items-start gap-3 rounded border border-theme-border p-4">
+        <input type="date" className="rounded bg-theme-muted px-3 py-2 text-sm mt-1" disabled={busyS}
+          value={s.accountsFrozenUntil ?? ""}
+          onChange={(e) => void save({ accountsFrozenUntil: e.target.value || null })} />
+        <span>
+          <span className="block text-sm font-medium">Accounts frozen until</span>
+          <span className="block text-xs text-theme-text-secondary">Postings dated on/before this date are rejected even in open periods.</span>
+        </span>
+      </label>
+      <label className="flex items-start gap-3 rounded border border-theme-border p-4">
+        <input type="number" className="rounded bg-theme-muted px-3 py-2 text-sm mt-1 w-28" disabled={busyS}
+          defaultValue={s.defaultPaymentTermsDays}
+          onBlur={(e) => void save({ defaultPaymentTermsDays: Number(e.target.value) })} />
+        <span>
+          <span className="block text-sm font-medium">Default payment terms (days)</span>
+          <span className="block text-xs text-theme-text-secondary">Applied to new invoices without explicit terms.</span>
+        </span>
+      </label>
     </div>
   );
 }

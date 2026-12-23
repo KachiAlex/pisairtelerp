@@ -583,8 +583,10 @@ registerGatedAction<Record<string, any>>("asset_disposal", {
     }),
 });
 
-/** Stock transfer completion — goods only move when the transfer completes,
- *  so that's the gated transition. Gates on value (qty × unit cost) against
+/** Stock transfer dispatch — goods leave the source warehouse when the
+ *  transfer dispatches into the in-transit warehouse (two-step model), so
+ *  that's the gated transition. Receiving at the destination is ungated.
+ *  Gates on value (qty × unit cost) against
  *  settings.approvals.stockTransferMinAmount or an inventory-matrix band. */
 registerGatedAction<Record<string, any>>("stock_transfer_completion", {
   domain: "inventory",

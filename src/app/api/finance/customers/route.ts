@@ -32,6 +32,7 @@ const schema = z.object({
   creditHold: z.boolean().optional(),
   paymentTermId: z.string().uuid().nullish(),
   defaultCurrency: z.string().optional(),
+  customerGroup: z.string().nullish(),
 });
 
 export async function POST(request: NextRequest) {

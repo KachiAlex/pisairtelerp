@@ -18,6 +18,9 @@ export interface VendorRecord {
   state?: string;
   country?: string;
   taxId?: string;
+  /** Spend-category grouping (ERPNext Supplier Group: Raw Material / Packaging /
+   *  Services) — drives spend analytics and reporting filters. */
+  vendorGroup?: string;
   accountNumber?: string;
   bankCode?: string;
   bankName?: string;
@@ -41,6 +44,7 @@ interface VendorRowDB {
   state?: string;
   country?: string;
   tax_id?: string;
+  vendor_group?: string;
   bank_details?: any;
   default_payment_terms?: string;
   status?: string;
@@ -72,6 +76,7 @@ function mapVendorRow(r: VendorRowDB): VendorRecord {
     state: r.state,
     country: r.country,
     taxId: r.tax_id,
+    vendorGroup: r.vendor_group,
     accountNumber: bank.accountNumber,
     bankCode: bank.bankCode,
     bankName: bank.bankName,
@@ -226,9 +231,9 @@ export async function createVendor(payload: Partial<VendorRecord> & { tenantSlug
 
     const [row] = await SQL<VendorRowDB>`
       insert into vendors (
-        id, tenant_slug, vendor_code, legal_name, display_name, email, phone, address, city, state, country, tax_id, bank_details, default_payment_terms, status, created_at, updated_at
+        id, tenant_slug, vendor_code, legal_name, display_name, email, phone, address, city, state, country, tax_id, vendor_group, bank_details, default_payment_terms, status, created_at, updated_at
       ) values (
-        ${id}, ${payload.tenantSlug ?? null}, ${payload.code ?? null}, ${payload.name ?? null}, ${payload.name ?? null}, ${payload.email ?? null}, ${payload.phone ?? null}, ${payload.address ?? null}, ${payload.city ?? null}, ${payload.state ?? null}, ${payload.country ?? null}, ${payload.taxId ?? null}, ${bankDetails}::jsonb, ${payload.paymentTerms ?? "net30"}, ${payload.isActive === false ? 'inactive' : 'active'}, ${now}, ${now}
+        ${id}, ${payload.tenantSlug ?? null}, ${payload.code ?? null}, ${payload.name ?? null}, ${payload.name ?? null}, ${payload.email ?? null}, ${payload.phone ?? null}, ${payload.address ?? null}, ${payload.city ?? null}, ${payload.state ?? null}, ${payload.country ?? null}, ${payload.taxId ?? null}, ${payload.vendorGroup ?? null}, ${bankDetails}::jsonb, ${payload.paymentTerms ?? "net30"}, ${payload.isActive === false ? 'inactive' : 'active'}, ${now}, ${now}
       )
       returning *
     `;
@@ -270,6 +275,7 @@ export async function updateVendor(id: string, updates: Partial<VendorRecord>, t
       statusValue,
       id,
       tenantSlug ?? null,
+      updates.vendorGroup ?? null,
     ];
 
     const queryText = `update vendors set
@@ -283,6 +289,7 @@ export async function updateVendor(id: string, updates: Partial<VendorRecord>, t
       state = coalesce($8, state),
       country = coalesce($9, country),
       tax_id = coalesce($10, tax_id),
+      vendor_group = coalesce($16, vendor_group),
       bank_details = coalesce($11::jsonb, bank_details),
       default_payment_terms = coalesce($12, default_payment_terms),
       status = coalesce($13, status),
@@ -372,6 +379,7 @@ async function ensureVendorTables(sql: SqlClient) {
       `alter table vendors add column if not exists city text`,
       `alter table vendors add column if not exists state text`,
       `alter table vendors add column if not exists country text`,
+      `alter table vendors add column if not exists vendor_group text`,
       // Legacy schemas mark name/code NOT NULL — the new model writes
       // legal_name/vendor_code instead, so relax the legacy constraints.
       `alter table vendors alter column name drop not null`,

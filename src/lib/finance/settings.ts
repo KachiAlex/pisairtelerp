@@ -18,6 +18,8 @@ export interface FinanceSettings {
   requireBranch: boolean;
   /** JE numbers embed the document branch code: JV-<BRANCH>-<fy>-<seq>. */
   branchJournalSeries: boolean;
+  /** Sales invoice numbers embed the branch code: SINV-<BRANCH>-<fy>-<seq>. */
+  branchInvoiceSeries: boolean;
   updatedAt: string;
 }
 
@@ -28,6 +30,7 @@ const DEFAULTS = {
   defaultPaymentTermsDays: 30,
   requireBranch: false,
   branchJournalSeries: false,
+  branchInvoiceSeries: false,
 };
 
 async function ensureTable() {
@@ -42,6 +45,7 @@ async function ensureTable() {
     )`);
   await db.query(`alter table if exists finance_settings add column if not exists require_branch boolean not null default false`);
   await db.query(`alter table if exists finance_settings add column if not exists branch_journal_series boolean not null default false`);
+  await db.query(`alter table if exists finance_settings add column if not exists branch_invoice_series boolean not null default false`);
 }
 
 export async function getFinanceSettings(tenantSlug: string): Promise<FinanceSettings> {
@@ -60,6 +64,7 @@ export async function getFinanceSettings(tenantSlug: string): Promise<FinanceSet
     defaultPaymentTermsDays: Number(r?.default_payment_terms_days ?? DEFAULTS.defaultPaymentTermsDays),
     requireBranch: r?.require_branch ?? DEFAULTS.requireBranch,
     branchJournalSeries: r?.branch_journal_series ?? DEFAULTS.branchJournalSeries,
+    branchInvoiceSeries: r?.branch_invoice_series ?? DEFAULTS.branchInvoiceSeries,
     updatedAt: r?.updated_at ?? null,
   };
 }
@@ -75,9 +80,9 @@ export async function updateFinanceSettings(
   await db.query(
     `insert into finance_settings (tenant_slug, accounts_frozen_until, credit_check_mode,
                                    auto_exchange_revaluation, default_payment_terms_days,
-                                   require_branch, branch_journal_series)
+                                   require_branch, branch_journal_series, branch_invoice_series)
      values ($1, $2, coalesce($3, 'block'), coalesce($4, false), coalesce($5, 30),
-             coalesce($7, false), coalesce($8, false))
+             coalesce($7, false), coalesce($8, false), coalesce($9, false))
      on conflict (tenant_slug) do update set
        accounts_frozen_until = case when $6 then $2 else finance_settings.accounts_frozen_until end,
        credit_check_mode = coalesce($3, finance_settings.credit_check_mode),
@@ -85,6 +90,7 @@ export async function updateFinanceSettings(
        default_payment_terms_days = coalesce($5, finance_settings.default_payment_terms_days),
        require_branch = coalesce($7, finance_settings.require_branch),
        branch_journal_series = coalesce($8, finance_settings.branch_journal_series),
+       branch_invoice_series = coalesce($9, finance_settings.branch_invoice_series),
        updated_at = now()`,
     [
       tenantSlug,
@@ -96,6 +102,7 @@ export async function updateFinanceSettings(
       "accountsFrozenUntil" in updates,
       updates.requireBranch ?? null,
       updates.branchJournalSeries ?? null,
+      updates.branchInvoiceSeries ?? null,
     ],
   );
   return getFinanceSettings(tenantSlug);

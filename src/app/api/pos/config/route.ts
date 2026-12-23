@@ -18,6 +18,7 @@ const patchSchema = z.object({
   cashRoundingStep: z.coerce.number().min(0).optional(),
   cardFeePct: z.coerce.number().min(0).max(100).optional(),
   varianceTolerance: z.coerce.number().min(0).optional(),
+  blockExpiredLots: z.boolean().optional(),
   loyalty: z.object({
     enabled: z.boolean().optional(),
     earnDivisor: z.coerce.number().min(1).optional(),

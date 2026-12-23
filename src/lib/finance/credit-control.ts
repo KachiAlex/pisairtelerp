@@ -46,6 +46,8 @@ async function ensureCreditTablesRun() {
     updated_at timestamptz not null default now()
   )`;
   await sql`alter table if exists finance_customers add column if not exists email text`;
+  // ERPNext Customer Group — Individual / Commercial / Government / Online.
+  await sql`alter table if exists finance_customers add column if not exists customer_group text`;
   // Staged credit limit change awaiting approval (credit_limit_change entity)
   await sql`alter table if exists finance_customers add column if not exists pending_credit_limit numeric`;
   await sql`create table if not exists dunning_notices (
@@ -201,6 +203,7 @@ export async function upsertCustomer(input: {
   creditHold?: boolean;
   paymentTermId?: string | null;
   defaultCurrency?: string;
+  customerGroup?: string | null;
 }) {
   await ensureCreditTables();
   const prior = (await db.query<any>(
@@ -209,8 +212,8 @@ export async function upsertCustomer(input: {
   )).rows[0];
   await db.query(
     `insert into finance_customers (id, tenant_slug, customer_code, name,
-       email, credit_limit, credit_hold, payment_term_id, default_currency)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+       email, credit_limit, credit_hold, payment_term_id, default_currency, customer_group)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
      on conflict (tenant_slug, customer_code) do update set
        name = excluded.name,
        email = coalesce(excluded.email, finance_customers.email),
@@ -218,10 +221,11 @@ export async function upsertCustomer(input: {
        credit_hold = excluded.credit_hold,
        payment_term_id = coalesce(excluded.payment_term_id, finance_customers.payment_term_id),
        default_currency = coalesce(excluded.default_currency, finance_customers.default_currency),
+       customer_group = coalesce(excluded.customer_group, finance_customers.customer_group),
        updated_at = now()`,
     [randomUUID(), input.tenantSlug, input.customerCode, input.name,
      input.email ?? null, input.creditLimit ?? null, input.creditHold ?? false,
-     input.paymentTermId ?? null, input.defaultCurrency ?? null]
+     input.paymentTermId ?? null, input.defaultCurrency ?? null, input.customerGroup ?? null]
   );
 
   // Notify on the transition into credit hold — that's the actionable moment.

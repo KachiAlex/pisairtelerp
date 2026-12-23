@@ -23,6 +23,7 @@ const updateSchema = z.object({
   defaultPaymentTermsDays: z.coerce.number().int().min(0).max(3650).optional(),
   requireBranch: z.boolean().optional(),
   branchJournalSeries: z.boolean().optional(),
+  branchInvoiceSeries: z.boolean().optional(),
 });
 
 export async function PUT(request: NextRequest) {

@@ -19,6 +19,9 @@ interface Employee {
   workMode?: string;
   isPortalActive?: boolean;
   lastLogin?: string | null;
+  branchId?: string | null;
+  grade?: string | null;
+  holidayList?: string | null;
 }
 
 interface EditEmployeeModalProps {
@@ -67,13 +70,29 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
     workMode: 'ONSITE',
     role: 'Staff',
     status: 'Active',
+    branchId: '',
+    grade: '',
+    holidayList: '',
   });
+
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  const [holidayLists, setHolidayLists] = useState<string[]>([]);
 
   useEffect(() => {
     if (isOpen && tenantSlug) {
       HRService.getTenantCurrency(tenantSlug).then((c) => {
         if (c) setCurrency(c);
       }).catch(() => {});
+      fetch(`/api/finance/branches?tenantSlug=${encodeURIComponent(tenantSlug)}`)
+        .then((r) => r.json())
+        .then((d) => setBranches(d.branches ?? []))
+        .catch(() => {});
+      fetch(`/api/hr/holidays?tenantSlug=${encodeURIComponent(tenantSlug)}`)
+        .then((r) => r.json())
+        .then((d) => setHolidayLists(
+          [...new Set((d.holidays ?? []).map((h: any) => h.holidayList ?? h.holiday_list).filter(Boolean))] as string[]
+        ))
+        .catch(() => {});
     }
   }, [isOpen, tenantSlug]);
 
@@ -92,6 +111,9 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
         workMode: employee.workMode || 'ONSITE',
         role: employee.role || 'Staff',
         status: employee.status || 'Active',
+        branchId: employee.branchId || '',
+        grade: employee.grade || '',
+        holidayList: employee.holidayList || '',
       });
       // Reset portal state when opening for a different employee
       setPortalMode('none');
@@ -327,6 +349,46 @@ export const EditEmployeeModal: React.FC<EditEmployeeModalProps> = ({
                   <option value="Inactive">Inactive</option>
                   <option value="Terminated">Terminated</option>
                 </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-theme-text-primary mb-2">Branch</label>
+                <select
+                  value={formData.branchId}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, branchId: e.target.value }))}
+                  className="bg-theme-surface w-full px-3 py-2 border border-theme-border rounded-lg focus:outline-none focus:ring-2 focus:ring-theme-accent text-theme-text-primary"
+                  disabled={loading}
+                >
+                  <option value="">No branch</option>
+                  {branches.map((b) => (
+                    <option key={b.id} value={b.id}>{b.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-theme-text-primary mb-2">Grade band</label>
+                <input
+                  type="text"
+                  value={formData.grade}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, grade: e.target.value }))}
+                  className="bg-theme-surface w-full px-3 py-2 border border-theme-border rounded-lg focus:outline-none focus:ring-2 focus:ring-theme-accent text-theme-text-primary"
+                  disabled={loading}
+                  placeholder="e.g. JUNIOR, SUPERVISOR"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-theme-text-primary mb-2">Holiday list</label>
+                <input
+                  type="text"
+                  value={formData.holidayList}
+                  onChange={(e) => setFormData((prev) => ({ ...prev, holidayList: e.target.value }))}
+                  className="bg-theme-surface w-full px-3 py-2 border border-theme-border rounded-lg focus:outline-none focus:ring-2 focus:ring-theme-accent text-theme-text-primary"
+                  disabled={loading}
+                  placeholder="Default (tenant-wide)"
+                  list="holiday-lists"
+                />
+                <datalist id="holiday-lists">
+                  {holidayLists.map((l) => <option key={l} value={l} />)}
+                </datalist>
               </div>
             </div>
 

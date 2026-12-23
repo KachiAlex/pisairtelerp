@@ -313,6 +313,21 @@ export async function createPosSale(
         productSku: item.sku, movementType: "sale", quantity: qty, warehouseId: input.warehouseId,
       }, { serialNos: item.serialNos, lotNo: item.lotNo });
 
+      // Expiry enforcement (opt-in via pos.blockExpiredLots): a named lot
+      // whose expiry_date has passed cannot leave the till.
+      if (cfg.blockExpiredLots && item.lotNo) {
+        const lot = (await sql`
+          select expiry_date from inventory_lot_stock
+          where tenant_slug = ${tenantSlug} and sku = ${item.sku} and lot_no = ${item.lotNo}
+            and expiry_date is not null
+          order by expiry_date asc limit 1
+        `) as any[];
+        const exp = lot[0]?.expiry_date;
+        if (exp && new Date(exp) < new Date(today)) {
+          throw new Error(`Lot ${item.lotNo} of "${item.sku}" expired on ${String(exp).slice(0, 10)} — cannot sell`);
+        }
+      }
+
       const lineGross = r2(qty * price);
       const lineDiscount = r2(
         Math.min(lineGross, (item.discountAmount ?? 0) + (lineGross * (item.discountPct ?? 0)) / 100)
@@ -387,6 +402,14 @@ export async function createPosSale(
     const rawTenders: PosTender[] = input.tenders?.length
       ? input.tenders
       : [{ method: input.paymentMethod ?? "cash", amount: total, tendered: input.amountTendered }];
+    // Register tender allow-list (ERPNext POS Profile payment modes): a bound
+    // station only accepts the methods configured on it.
+    if (register?.allowedTenders?.length) {
+      const bad = [...new Set(rawTenders.map((t) => t.method).filter((m) => !register.allowedTenders!.includes(m)))];
+      if (bad.length) {
+        throw new Error(`Register ${register.code} does not accept ${bad.join(", ")} — allowed: ${register.allowedTenders.join(", ")}`);
+      }
+    }
     const { getExchangeRate } = await import("../finance/currency");
     const tenders: Array<PosTender & { amount: number }> = [];
     for (const t of rawTenders) {

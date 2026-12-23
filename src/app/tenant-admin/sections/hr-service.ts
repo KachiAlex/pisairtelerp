@@ -296,6 +296,9 @@ export class HRService {
     salary?: string;
     role?: string;
     workMode?: string;
+    branchId?: string;
+    grade?: string;
+    holidayList?: string;
   }): Promise<EmployeeRecord> {
     const payload: Record<string, any> = { tenantSlug };
     if (employeeData.firstName || employeeData.lastName) {
@@ -311,6 +314,9 @@ export class HRService {
     if (employeeData.startDate) payload.hireDate = new Date(employeeData.startDate).toISOString();
     if (employeeData.role) payload.role = employeeData.role.toLowerCase();
     if (employeeData.workMode) payload.workMode = employeeData.workMode.toUpperCase();
+    if (employeeData.branchId) payload.branchId = employeeData.branchId;
+    if (employeeData.grade) payload.grade = employeeData.grade;
+    if (employeeData.holidayList) payload.holidayList = employeeData.holidayList;
 
     const response = await apiClient.patch(`/hr/employees/${employeeId}`, payload);
     return response.data.employee;

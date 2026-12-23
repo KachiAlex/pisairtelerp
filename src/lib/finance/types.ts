@@ -167,7 +167,9 @@ const financeInvoiceSharedSchema = z.object({
   customerCode: z.string().optional(),
   customerId: z.string().optional(),
   customerEmail: z.string().email().optional(),
-  invoiceNumber: z.string().min(1),
+  // Optional — when omitted the server numbers the invoice (branch-stamped
+  // SINV-<BRANCH>-<fy>-<seq> when finance_settings.branch_invoice_series is on).
+  invoiceNumber: z.string().min(1).optional(),
   purchaseOrder: z.string().optional(),
   issuedDate: z.string().min(1),
   dueDate: z.string().min(1),

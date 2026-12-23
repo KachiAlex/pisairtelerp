@@ -757,6 +757,28 @@ async function insertFinanceInvoiceTx(payload: FinanceInvoiceCreateInput): Promi
   await ensureFinanceTables(sql);
   const invoiceId = randomUUID();
 
+  // Server-side numbering when the caller didn't supply one. With
+  // finance_settings.branch_invoice_series the number embeds the branch code
+  // (ERPNext DC-SINV-<BRANCH>-…); otherwise INV-<fy>-<seq>. Runs outside the
+  // tx pool — a rolled-back invoice just burns a sequence number.
+  let invoiceNumber = payload.invoiceNumber ?? null;
+  if (!invoiceNumber) {
+    const { getFinanceSettings } = await import("./settings");
+    const fin = await getFinanceSettings(payload.tenantSlug);
+    let prefix = "INV";
+    if (fin.branchInvoiceSeries && payload.branchId) {
+      const br = (await db.query(
+        `select code from tenant_branches where (id = $1 or code = $1) and tenant_slug = $2 limit 1`,
+        [payload.branchId, payload.tenantSlug]
+      )).rows[0];
+      const code = br?.code;
+      if (code) prefix = `SINV-${String(code).toUpperCase().replace(/[^A-Z0-9-]/g, "")}`;
+    }
+    const { nextDocumentNumber } = await import("./gl");
+    const fy = new Date(payload.issuedDate).getUTCFullYear();
+    invoiceNumber = await nextDocumentNumber(payload.tenantSlug, prefix, fy);
+  }
+
   // Insert invoice
   const [invoiceRow] = (await sql`
     insert into finance_invoices (
@@ -789,7 +811,7 @@ async function insertFinanceInvoiceTx(payload: FinanceInvoiceCreateInput): Promi
       ${payload.customerCode ?? null},
       ${payload.customerId ?? null},
       ${payload.customerEmail ?? null},
-      ${payload.invoiceNumber},
+      ${invoiceNumber},
       ${payload.purchaseOrder ?? null},
       ${payload.issuedDate},
       ${payload.dueDate},

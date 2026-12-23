@@ -26,9 +26,12 @@ type Rule = {
 
 export default function MaterialRequestsPage() {
   const { tenantSlug } = useTenantContext();
-  const [tab, setTab] = useState<"requests" | "reorder">("requests");
+  const [tab, setTab] = useState<"requests" | "lanes" | "reorder">("requests");
   const [requests, setRequests] = useState<Mr[]>([]);
   const [rules, setRules] = useState<Rule[]>([]);
+  const [lanes, setLanes] = useState<{ sourceWarehouse: { id: string; name: string }; lanes: any[] } | null>(null);
+  const [laneSource, setLaneSource] = useState("");
+  const [warehouses, setWarehouses] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
@@ -37,14 +40,16 @@ export default function MaterialRequestsPage() {
   const [ruleForm, setRuleForm] = useState({ productSku: "", warehouseId: "main", reorderLevel: 0, reorderQuantity: 0, requestType: "purchase" });
   const [suppliers, setSuppliers] = useState<{ id: string; name: string }[]>([]);
   const [convertSupplier, setConvertSupplier] = useState("");
+  const [convertSource, setConvertSource] = useState<Record<string, string>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [mRes, rRes, sRes] = await Promise.all([
+      const [mRes, rRes, sRes, wRes] = await Promise.all([
         fetch("/api/inventory/material-requests"),
         fetch("/api/inventory/material-requests?view=reorder-rules"),
         fetch("/api/suppliers"),
+        fetch("/api/inventory/warehouses"),
       ]);
       const mData = await mRes.json();
       if (mRes.ok) setRequests(mData.requests ?? []);
@@ -52,12 +57,24 @@ export default function MaterialRequestsPage() {
       if (rRes.ok) setRules(rData.rules ?? []);
       const sData = await sRes.json().catch(() => ({}));
       setSuppliers((sData.suppliers ?? sData.vendors ?? []).map((v: any) => ({ id: v.id, name: v.name ?? v.supplier_name })));
+      const wData = await wRes.json().catch(() => ({}));
+      setWarehouses((wData.warehouses ?? []).filter((w: any) => !w.is_group && w.type !== "transit"));
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  const loadLanes = async (source?: string) => {
+    const res = await fetch(`/api/inventory/material-requests?view=lanes${source ? `&source=${encodeURIComponent(source)}` : ""}`);
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) { setLanes(data); setLaneSource(data.sourceWarehouse?.id ?? ""); }
+    else setError(data.error ?? "Lanes fetch failed");
+  };
+
+  useEffect(() => { if (tab === "lanes" && !lanes) void loadLanes(); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab]);
 
   const create = async () => {
     const res = await fetch("/api/inventory/material-requests", {
@@ -123,10 +140,10 @@ export default function MaterialRequestsPage() {
         </div>
 
         <div className="mb-4 flex gap-1 rounded-lg bg-theme-surface p-1">
-          {(["requests", "reorder"] as const).map((t) => (
+          {(["requests", "lanes", "reorder"] as const).map((t) => (
             <button key={t} onClick={() => setTab(t)}
               className={`rounded-md px-4 py-1.5 text-sm ${tab === t ? "bg-theme-elevated" : "text-theme-text-secondary hover:text-theme-text-primary"}`}>
-              {t === "requests" ? "Material Requests" : "Reorder Rules"}
+              {t === "requests" ? "Material Requests" : t === "lanes" ? "Transfer Lanes" : "Reorder Rules"}
             </button>
           ))}
         </div>
@@ -203,6 +220,19 @@ export default function MaterialRequestsPage() {
                             <button onClick={() => act(m.id, { action: "convert" })}
                               className="rounded bg-emerald-800 px-2 py-1 text-xs hover:bg-emerald-700">→ WO</button>
                           )}
+                          {(m.status === "open" || m.status === "partially_ordered") && m.requestType === "transfer" && (
+                            <>
+                              <select value={convertSource[m.id] ?? ""}
+                                onChange={(e) => setConvertSource({ ...convertSource, [m.id]: e.target.value })}
+                                className="rounded bg-theme-muted px-2 py-1 text-xs">
+                                <option value="">From warehouse…</option>
+                                {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                              </select>
+                              <button disabled={!convertSource[m.id]}
+                                onClick={() => act(m.id, { action: "convert", sourceWarehouseId: convertSource[m.id] })}
+                                className="rounded bg-emerald-800 px-2 py-1 text-xs hover:bg-emerald-700 disabled:opacity-50">→ Transfer</button>
+                            </>
+                          )}
                           {["draft", "open"].includes(m.status) && <button onClick={() => act(m.id, { action: "cancel" })} className="rounded bg-red-900/50 px-2 py-1 text-xs text-red-300">Cancel</button>}
                         </div>
                       </td>
@@ -212,6 +242,50 @@ export default function MaterialRequestsPage() {
               </table>
             </div>
           </>
+        )}
+
+        {tab === "lanes" && (
+          <div className="space-y-4">
+            <div className="flex items-end gap-2 rounded-xl border border-theme-border bg-theme-surface p-4">
+              <label className="text-xs text-theme-text-secondary">Source warehouse
+                <select value={laneSource} onChange={(e) => void loadLanes(e.target.value)}
+                  className="mt-1 block w-56 rounded-lg border border-theme-border bg-theme-muted px-3 py-2 text-sm">
+                  {warehouses.map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}
+                </select>
+              </label>
+              <p className="pb-2 text-xs text-theme-text-tertiary">
+                Open transfer demand per destination lane vs. stock at the source (e.g. central kitchen).
+              </p>
+            </div>
+            {(lanes?.lanes ?? []).length === 0 ? (
+              <div className="rounded-xl border border-theme-border bg-theme-surface p-6 text-center text-sm text-theme-text-tertiary">
+                No open transfer requests
+              </div>
+            ) : lanes!.lanes.map((lane: any) => (
+              <div key={lane.warehouseId ?? "default"} className="rounded-xl border border-theme-border bg-theme-surface">
+                <div className="border-b border-theme-border px-4 py-2 text-sm font-semibold">
+                  → {lane.warehouseName} {lane.warehouseCode ? <span className="text-xs text-theme-text-tertiary">({lane.warehouseCode})</span> : null}
+                </div>
+                <table className="w-full text-sm">
+                  <thead className="border-b border-theme-border text-left text-xs text-theme-text-secondary">
+                    <tr><th className="p-3">SKU</th><th className="p-3">Product</th><th className="p-3">MR</th><th className="p-3 text-right">Pending</th><th className="p-3 text-right">At source</th><th className="p-3"></th></tr>
+                  </thead>
+                  <tbody>
+                    {lane.items.map((it: any) => (
+                      <tr key={it.itemId} className="border-b border-theme-border">
+                        <td className="p-3 font-mono text-xs">{it.productSku}</td>
+                        <td className="p-3">{it.productName ?? "—"}</td>
+                        <td className="p-3 font-mono text-xs text-theme-text-secondary">{it.mrNumber}</td>
+                        <td className="p-3 text-right">{it.pendingQuantity}</td>
+                        <td className={`p-3 text-right ${it.shortAtSource ? "text-amber-400" : "text-emerald-400"}`}>{it.sourceAvailable}</td>
+                        <td className="p-3">{it.shortAtSource && <span className="text-xs text-amber-400">short at source</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ))}
+          </div>
         )}
 
         {tab === "reorder" && (

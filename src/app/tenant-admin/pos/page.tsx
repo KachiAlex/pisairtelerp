@@ -21,10 +21,10 @@ interface Shift {
   openingFloat: number; closingCounted?: number | null;
   expectedCash?: number | null; variance?: number | null; flagged?: boolean;
 }
-interface Register { id: string; code: string; name: string }
+interface Register { id: string; code: string; name: string; allowedTenders?: string[] | null }
 interface PosConfig {
   vatRate: number; cashRoundingStep: number; cardFeePct: number;
-  varianceTolerance: number;
+  varianceTolerance: number; blockExpiredLots?: boolean;
   loyalty: { enabled: boolean; earnDivisor: number; redeemValue: number };
 }
 interface Tender { method: string; amount: number; tendered?: number }
@@ -228,6 +228,11 @@ export default function PosPage() {
   let estTotal = estNet + estTax;
   const roundingStep = config?.cashRoundingStep ?? 0;
   const allCash = tenders.every((t) => t.method === "cash");
+  // Register-bound tender allow-list (ERPNext POS Profile payment modes).
+  const activeRegister = registers.find((r) => r.id === registerId);
+  const allowedMethods: readonly string[] = activeRegister?.allowedTenders?.length
+    ? activeRegister.allowedTenders
+    : METHODS;
   const estRounding = roundingStep > 0 && allCash ? Math.round(estTotal / roundingStep) * roundingStep - estTotal : 0;
   estTotal += estRounding;
   const total = Math.round(estTotal * 100) / 100;
@@ -744,7 +749,7 @@ export default function PosPage() {
                 <div className="flex justify-between text-lg font-bold text-theme-text-primary"><span>Total</span><span>{fmt(total)}</span></div>
               </div>
               <button
-                onClick={() => { setTenders([{ method: "cash", amount: total }]); setTenderOpen(true); }}
+                onClick={() => { setTenders([{ method: allowedMethods[0] ?? "cash", amount: total }]); setTenderOpen(true); }}
                 disabled={!cart.length || busy}
                 className="w-full py-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold disabled:opacity-40"
               >
@@ -937,7 +942,7 @@ export default function PosPage() {
                     onChange={(e) => setTenders(tenders.map((x, j) => j === i ? { ...x, method: e.target.value } : x))}
                     className="w-32 px-2 py-2 rounded-lg bg-theme-surface border border-theme-border text-sm text-theme-text-primary"
                   >
-                    {METHODS.map((m) => <option key={m} value={m}>{methodLabel(m)}</option>)}
+                    {allowedMethods.map((m) => <option key={m} value={m}>{methodLabel(m)}</option>)}
                   </select>
                   <input
                     type="number" min={0} value={t.amount || ""} placeholder="Applied"
@@ -957,7 +962,7 @@ export default function PosPage() {
                 </div>
               ))}
               <button
-                onClick={() => setTenders([...tenders, { method: "pos", amount: Math.max(0, total - tenders.reduce((s, t) => s + t.amount, 0)) }])}
+                onClick={() => setTenders([...tenders, { method: allowedMethods.find((m) => !tenders.some((t) => t.method === m)) ?? allowedMethods[0] ?? "cash", amount: Math.max(0, total - tenders.reduce((s, t) => s + t.amount, 0)) }])}
                 className="text-xs text-emerald-400 hover:underline"
               >
                 + Split tender
@@ -1246,6 +1251,7 @@ function PosSettingsPanel({ config, onSave }: { config: PosConfig; onSave: (patc
   const [cardFeePct, setCardFeePct] = useState(String(config.cardFeePct));
   const [varianceTolerance, setVarianceTolerance] = useState(String(config.varianceTolerance));
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(config.loyalty.enabled);
+  const [blockExpiredLots, setBlockExpiredLots] = useState(Boolean(config.blockExpiredLots));
   const [earnDivisor, setEarnDivisor] = useState(String(config.loyalty.earnDivisor));
   const [redeemValue, setRedeemValue] = useState(String(config.loyalty.redeemValue));
   const [saving, setSaving] = useState(false);
@@ -1271,6 +1277,13 @@ function PosSettingsPanel({ config, onSave }: { config: PosConfig; onSave: (patc
         {field("Card processor fee (%)", cardFeePct, setCardFeePct)}
         {field("Shift variance tolerance (₦)", varianceTolerance, setVarianceTolerance, "Closes above this need a reason")}
       </div>
+      <div className="mt-4">
+        <label className="flex items-center gap-2 text-sm text-theme-text-primary">
+          <input type="checkbox" checked={blockExpiredLots} onChange={(e) => setBlockExpiredLots(e.target.checked)} className="rounded" />
+          Block sale of expired lots
+          <span className="text-xs text-theme-text-tertiary">(food/pharma — rejects a lot whose expiry date has passed)</span>
+        </label>
+      </div>
       <div className="mt-6 border-t border-theme-border pt-4">
         <label className="flex items-center gap-2 text-sm text-theme-text-primary mb-4">
           <input type="checkbox" checked={loyaltyEnabled} onChange={(e) => setLoyaltyEnabled(e.target.checked)} className="rounded" />
@@ -1291,6 +1304,7 @@ function PosSettingsPanel({ config, onSave }: { config: PosConfig; onSave: (patc
             cashRoundingStep: Number(cashRoundingStep) || 0,
             cardFeePct: Number(cardFeePct) || 0,
             varianceTolerance: Number(varianceTolerance) || 0,
+            blockExpiredLots,
             loyalty: { enabled: loyaltyEnabled, earnDivisor: Number(earnDivisor) || 1000, redeemValue: Number(redeemValue) || 0 },
           });
           setSaving(false); setSaved(true);

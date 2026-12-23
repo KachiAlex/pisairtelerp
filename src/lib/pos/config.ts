@@ -10,6 +10,8 @@ export interface PosConfig {
   cardFeePct: number;
   /** Absolute variance (₦) above which a shift close is flagged. */
   varianceTolerance: number;
+  /** Block selling a lot whose expiry_date is past (food/pharma tenants). */
+  blockExpiredLots: boolean;
   loyalty: { enabled: boolean; earnDivisor: number; redeemValue: number };
 }
 
@@ -18,6 +20,7 @@ const DEFAULTS: PosConfig = {
   cashRoundingStep: 0,
   cardFeePct: 0,
   varianceTolerance: 500,
+  blockExpiredLots: false,
   loyalty: { enabled: false, earnDivisor: 1000, redeemValue: 10 },
 };
 
@@ -78,6 +81,7 @@ export async function setPosConfig(
     cashRoundingStep: patch.cashRoundingStep ?? undefined,
     cardFeePct: patch.cardFeePct ?? undefined,
     varianceTolerance: patch.varianceTolerance ?? undefined,
+    blockExpiredLots: patch.blockExpiredLots ?? undefined,
     loyalty: patch.loyalty ? { ...patch.loyalty } : undefined,
   };
   const clean = Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== undefined));

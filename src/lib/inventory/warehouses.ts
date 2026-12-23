@@ -206,6 +206,38 @@ export async function getOrCreateDefaultWarehouse(tenantSlug: string): Promise<W
 }
 
 /**
+ * The transit warehouse for a destination lane — ERPNext "Goods In Transit
+ * <branch>": one per destination warehouse (GIT-<code>), created lazily on
+ * dispatch. Stock parked here between the dispatch and receive legs is
+ * accountable to the lane, not to either endpoint.
+ */
+export async function getOrCreateTransitWarehouse(
+  tenantSlug: string,
+  forWarehouseId?: string
+): Promise<Warehouse> {
+  await ensureWarehouseTables();
+  let code = "GIT";
+  let name = "Goods In Transit";
+  if (forWarehouseId) {
+    const dest = await getWarehouse(tenantSlug, forWarehouseId);
+    if (dest) {
+      code = `GIT-${String(dest.code ?? dest.id).toUpperCase().replace(/[^A-Z0-9-]/g, "")}`;
+      name = `Goods In Transit → ${dest.name}`;
+    }
+  }
+  const existing = await getWarehouse(tenantSlug, code);
+  if (existing) return existing;
+  try {
+    return await createWarehouse(tenantSlug, { name, code, type: "transit" });
+  } catch {
+    // Concurrent dispatch raced the insert — read the winner's row.
+    const raced = await getWarehouse(tenantSlug, code);
+    if (raced) return raced;
+    throw new Error(`Could not provision transit warehouse ${code}`);
+  }
+}
+
+/**
  * Adjust a per-warehouse stock balance. `quantity` is signed: positive adds
  * stock, negative removes. Kept in step with stock_movements inserts.
  */

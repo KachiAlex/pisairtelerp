@@ -19,6 +19,12 @@ export async function GET(request: NextRequest) {
     if (searchParams.get("view") === "reorder-rules") {
       return NextResponse.json({ rules: await listReorderRules(context.tenantSlug) });
     }
+    if (searchParams.get("view") === "lanes") {
+      const { transferLanes } = await import("@/lib/inventory/material-requests");
+      return NextResponse.json(
+        await transferLanes(context.tenantSlug, searchParams.get("source") ?? undefined)
+      );
+    }
     const requests = await listMaterialRequests(context.tenantSlug, searchParams.get("status") ?? undefined);
     return NextResponse.json({ requests });
   } catch (error) {
